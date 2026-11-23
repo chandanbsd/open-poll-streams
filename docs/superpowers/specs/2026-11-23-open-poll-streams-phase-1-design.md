@@ -2,7 +2,7 @@
 
 Date: 2026-11-23
 
-Status: for the Software Engineer's review
+Status: approved by the Software Engineer on 2026-11-23
 
 Software Engineer: Chandan
 
@@ -135,11 +135,11 @@ No evidence was gathered for: GitHub's manual-approval feature for deploys, and 
 
 Load tests run locally against Podman containers. A load test against a hosted server needs a manual gate, because it can lead to high costs. The local result reports numbers and is not a release gate for phase 1 (the agent's call). It is indicative only: the load generator and the application share one machine, so it does not prove how the Vultr server will behave.
 
-### 4.7 How administrators sign in. The agent's call, not yet the Software Engineer's: passwords, no email
+### 4.7 How administrators sign in. Picked by the Software Engineer on 2026-11-23: passwords, no email
 
 | Option | Trade-offs |
 |---|---|
-| **Password login, administrators seeded already confirmed, public sign-up page removed, no email in phase 1** (the agent's call) | No email service to set up, and the least to look after for a handful of admins. It uses the password support of the official `mix phx.gen.auth` generator. The cost is that a forgotten password is reset by the operator with a command, and some of the generated code is removed. |
+| **Password login, administrators seeded already confirmed, public sign-up page removed, no email in phase 1** (picked) | No email service to set up, and the least to look after for a handful of admins. It uses the password support of the official `mix phx.gen.auth` generator. The cost is that a forgotten password is reset by the operator with a command, and some of the generated code is removed. |
 | Emailed magic links, the generator's default | The most standard path, with no passwords to store. It needs a real email service, which is a third-party account, a cost and DNS records, all the Software Engineer's to set up. |
 | A shared secret or HTTP basic authentication for the admin area | Simplest, but weak, and it does not identify which admin did what. |
 
@@ -318,9 +318,9 @@ Phase 1 is done when all of these are true.
 - The web server configuration, the backup tool, and how the server pulls the image.
 - Layout, styling and accessibility details. The pages should work on a phone and be usable with a keyboard (the agent's call).
 
-## 8. The agent's calls, to check
+## 8. The agent's calls, approved with the design on 2026-11-23
 
-1. Administrators sign in with a password, with no email in phase 1 (section 4.7).
+1. Administrators sign in with a password, with no email in phase 1 (section 4.7). The Software Engineer confirmed it: passwords only.
 2. All administrators are equal.
 3. A poll opens at once, with no drafts or scheduled start, and cannot be edited or reopened.
 4. A poll needs at least two options.
