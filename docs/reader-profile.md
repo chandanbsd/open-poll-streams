@@ -7,7 +7,7 @@ knowledge_areas:
     level: beginner
   - name: concurrency on the BEAM
     level: beginner
-  - name: relational data and SQLite
+  - name: relational data and PostgreSQL
     level: beginner
   - name: containers and server operations
     level: beginner
@@ -22,7 +22,7 @@ technologies:
   - name: Phoenix and LiveView
     level: beginner
     compare_with: none
-  - name: Ecto and SQLite
+  - name: Ecto and PostgreSQL
     level: beginner
     compare_with: none
   - name: Podman
@@ -66,7 +66,7 @@ A `level` tells a document how much to explain to that reader:
 
 Read for this repository, the header says:
 
-- **Beginner:** every entry. That is the technologies Elixir, Phoenix and LiveView, Ecto and SQLite, Podman, Vultr and GitHub Actions, and the knowledge areas real-time web applications, concurrency on the BEAM, relational data and SQLite, containers and server operations, CI/CD, and web security and abuse resistance. A document explains each from the first line of syntax.
+- **Beginner:** every entry. That is the technologies Elixir, Phoenix and LiveView, Ecto and PostgreSQL, Podman, Vultr and GitHub Actions, and the knowledge areas real-time web applications, concurrency on the BEAM, relational data and PostgreSQL, containers and server operations, CI/CD, and web security and abuse resistance. A document explains each from the first line of syntax.
 - **Average and advanced:** no entry.
 
 The levels decide only which basics get explained. Detail is always at its maximum and the architecture is always fully documented, so the profile never changes the code, the scope or the architecture. Because: a reader's level shapes the documents only and never lowers what is built.
