@@ -26,3 +26,12 @@ This file tracks decisions and requests the Software Engineer has set aside to c
 - **Deferred:** The real numbers for each phase, and whether they mean simultaneous or total users.
 - **Why deferred:** "I actually do not known the number of simultaneous users. For now assuming that it should work with 10000 simultaneous users" (the Software Engineer).
 - **Revisit when:** Not set by the Software Engineer yet.
+
+## D3. Faster counting for large live polls
+
+- **Raised:** 2026-11-23, while choosing how answers are stored and counted.
+- **The question:** Should totals be kept as running totals in the database, or in memory on the app server, instead of being counted from the rows of answers?
+- **Decided for now:** One row per answer, with totals counted from those rows and the live update sent at most once a second for each poll. The Software Engineer approved this.
+- **Deferred:** Running totals for each option in the database, and totals kept in memory with batched saves.
+- **Why deferred:** The agent recommended deciding after a load test, because no capacity numbers exist for this application yet. "Recommendation approved" (the Software Engineer).
+- **Revisit when:** After a load test shows that counting from the rows cannot hold the design target in D2.
