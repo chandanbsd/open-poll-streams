@@ -4,7 +4,7 @@ This is the primary instruction for working in this repository. Each rule in it 
 
 ## Who and what
 
-`open-poll-streams` is a single-tenant, real-time polling web application, built with Elixir and Phoenix. Administrators, seeded into the SQLite database, post polls: a poll is a question with n options. Anonymous visitors answer without logging in, and each answer is recorded and shown in real time. The application runs in Podman containers, is hosted on Vultr and is delivered through CI/CD pipelines. It is a real production project, with a smaller pilot first and a wider launch after it, and it is the first project built on the baseline.
+`open-poll-streams` is a single-tenant, real-time polling web application, built with Elixir and Phoenix. Administrators, seeded into the PostgreSQL database, post polls: a poll is a question with n options. Anonymous visitors answer without logging in, and each answer is recorded and shown in real time. The application runs in Podman containers, is hosted on Vultr and is delivered through CI/CD pipelines. It is a real production project, with a smaller pilot first and a wider launch after it, and it is the first project built on the baseline.
 
 The Software Engineer is Chandan. They decide in this repository. [working-with-the-engineer.md](docs/agents/working-with-the-engineer.md) lists what they decide and what you decide yourself.
 
