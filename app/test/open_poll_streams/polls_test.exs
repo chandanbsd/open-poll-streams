@@ -115,9 +115,12 @@ defmodule OpenPollStreams.PollsTest do
     end
 
     t0 = ~U[2030-01-01 12:00:00.000000Z]
-    [low, high] = Enum.sort([Ecto.UUID.generate(), Ecto.UUID.generate()])
-    oldest = Ecto.UUID.generate()
-    newest = Ecto.UUID.generate()
+    # Fixed ids: id-desc order is oldest, high, low, newest, which differs from
+    # the expected order, and the tied pair pins the id-desc tie-break.
+    newest = "00000000-0000-4000-8000-000000000001"
+    low = "44444444-4444-4444-8444-444444444444"
+    high = "88888888-8888-4888-8888-888888888888"
+    oldest = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
     # Inserted in a scrambled order, all within one second except the oldest.
     insert.(low, DateTime.add(t0, 500, :microsecond))
