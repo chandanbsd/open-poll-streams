@@ -97,7 +97,13 @@ defmodule OpenPollStreams.PollsAnswersTest do
     assert Polls.count_answers(poll.id)[a] == 2
   end
 
-  test "50 concurrent answers are all counted", %{poll: poll, a: a, b: b} do
+  # Smoke test only: the shared sandbox runs the tasks on one connection, so
+  # this proves no crash and no lost count, not isolation against a close.
+  test "smoke: 50 concurrent answers are all saved and counted without crashing", %{
+    poll: poll,
+    a: a,
+    b: b
+  } do
     results =
       1..50
       |> Task.async_stream(
@@ -110,18 +116,41 @@ defmodule OpenPollStreams.PollsAnswersTest do
     assert Polls.count_answers(poll.id) == %{a => 25, b => 25}
   end
 
+  test "refusals classify in order: unknown poll, closed poll, invalid option", %{
+    poll: poll,
+    a: a
+  } do
+    assert {:error, :not_found} = Polls.record_answer(Ecto.UUID.generate(), "garbage", @now)
+    assert {:error, :invalid_option} = Polls.record_answer(poll.id, "garbage", @now)
+    {:ok, _} = Polls.close_poll(poll.id, @now)
+    assert {:error, :poll_closed} = Polls.record_answer(poll.id, "garbage", @now)
+    assert {:error, :poll_closed} = Polls.record_answer(poll.id, nil, @now)
+    assert {:error, :poll_closed} = Polls.record_answer(poll.id, a, @now)
+  end
+
   test "broadcasts {:poll_changed, poll_id} on the changes topic, only on success", %{
+    admin: admin,
     poll: poll,
     a: a
   } do
     assert Polls.changes_topic() == "poll_changes"
     Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, Polls.changes_topic())
 
+    other = poll_fixture(admin, %{}, @now)
+    [foreign | _] = Enum.map(other.options, & &1.id)
+    closed = poll_fixture(admin, %{}, @now)
+    [closed_option | _] = Enum.map(closed.options, & &1.id)
+    {:ok, _} = Polls.close_poll(closed.id, @now)
+
     assert {:error, :invalid_option} = Polls.record_answer(poll.id, "x", @now)
+    assert {:error, :invalid_option} = Polls.record_answer(poll.id, foreign, @now)
+    assert {:error, :invalid_option} = Polls.record_answer(poll.id, 2_000_000_000, @now)
+    assert {:error, :poll_closed} = Polls.record_answer(closed.id, closed_option, @now)
     refute_receive {:poll_changed, _}, 50
 
     assert {:ok, _} = Polls.record_answer(poll.id, a, @now)
     poll_id = poll.id
     assert_receive {:poll_changed, ^poll_id}
+    refute_receive {:poll_changed, _}, 50
   end
 end

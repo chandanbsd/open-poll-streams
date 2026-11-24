@@ -110,41 +110,53 @@ defmodule OpenPollStreams.Polls do
 
   The open check and the insert are one `INSERT ... SELECT`: the row is
   inserted only if the option belongs to the poll and the poll is open at
-  `now`, so no answer can be saved after `close_poll/2` has returned.
+  `now`. An answer is refused once a close is visible to the answering
+  statement. An answer whose statement started before a concurrent
+  `close_poll/2` committed may still be saved; that narrow race is accepted
+  (no row lock, so one hot poll does not serialise its answers).
   Every submission counts; nothing about the voter is stored.
+
+  Refusals are classified in order: unknown or malformed poll `:not_found`,
+  closed poll `:poll_closed`, otherwise `:invalid_option`.
   """
   def record_answer(poll_id, option_id, now \\ DateTime.utc_now()) do
-    with {:ok, poll_uuid} <- cast_poll_id(poll_id),
-         {:ok, option_int} <- cast_option_id(option_id) do
-      source =
-        from o in PollOption,
-          join: p in Poll,
-          on: p.id == o.poll_id,
-          where: o.id == ^option_int and p.id == ^poll_uuid and is_nil(p.closed_at),
-          where: is_nil(p.closes_at) or p.closes_at > ^now,
-          select: %{
-            id: type(fragment("gen_random_uuid()"), :binary_id),
-            poll_id: p.id,
-            option_id: o.id,
-            inserted_at: type(^now, :utc_datetime_usec)
-          }
-
-      case Repo.insert_all(Answer, source, returning: true) do
-        {1, [answer]} ->
-          Phoenix.PubSub.broadcast(
-            OpenPollStreams.PubSub,
-            @changes_topic,
-            {:poll_changed, answer.poll_id}
-          )
-
-          {:ok, answer}
-
-        {0, _} ->
-          {:error, refusal_reason(poll_uuid, now)}
+    with {:ok, poll_uuid} <- cast_poll_id(poll_id) do
+      case cast_option_id(option_id) do
+        {:ok, option_int} -> insert_answer(poll_uuid, option_int, now)
+        {:error, :bad_option} -> {:error, refusal_reason(poll_uuid, now)}
       end
     else
       {:error, :bad_poll} -> {:error, :not_found}
-      {:error, :bad_option} -> {:error, :invalid_option}
+    end
+  end
+
+  defp insert_answer(poll_uuid, option_int, now) do
+    source =
+      from o in PollOption,
+        join: p in Poll,
+        on: p.id == o.poll_id,
+        where: o.id == ^option_int and p.id == ^poll_uuid and is_nil(p.closed_at),
+        where: is_nil(p.closes_at) or p.closes_at > ^now,
+        select: %{
+          id: type(fragment("gen_random_uuid()"), :binary_id),
+          poll_id: p.id,
+          option_id: o.id,
+          inserted_at: type(^now, :utc_datetime_usec)
+        }
+
+    # One statement, no lock: see the race note in the docs of record_answer/3.
+    case Repo.insert_all(Answer, source, returning: true) do
+      {1, [answer]} ->
+        Phoenix.PubSub.broadcast(
+          OpenPollStreams.PubSub,
+          @changes_topic,
+          {:poll_changed, answer.poll_id}
+        )
+
+        {:ok, answer}
+
+      {0, _} ->
+        {:error, refusal_reason(poll_uuid, now)}
     end
   end
 
