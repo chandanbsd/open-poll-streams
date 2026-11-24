@@ -73,6 +73,26 @@ defmodule OpenPollStreamsWeb.Layouts do
   end
 
   @doc """
+  The layout of the voter page: no navigation, no admin links, one narrow
+  column that fits a phone. Voters are never asked to log in.
+  """
+  attr :flash, :map, required: true, doc: "the map of flash messages"
+
+  slot :inner_block, required: true
+
+  def voter(assigns) do
+    ~H"""
+    <main class="px-4 py-8 sm:px-6 sm:py-16">
+      <div class="mx-auto max-w-2xl space-y-4">
+        {render_slot(@inner_block)}
+      </div>
+    </main>
+
+    <.flash_group flash={@flash} />
+    """
+  end
+
+  @doc """
   Shows the flash group with standard titles and content.
 
   ## Examples

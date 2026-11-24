@@ -13,6 +13,11 @@ defmodule OpenPollStreamsWeb.Router do
     plug :fetch_current_scope_for_admin
   end
 
+  # Voter pages show no admin navigation: the root layout reads this assign.
+  pipeline :voter do
+    plug :assign_voter_page
+  end
+
   pipeline :login_rate_limit do
     plug OpenPollStreamsWeb.Plugs.LoginRateLimit
   end
@@ -25,6 +30,13 @@ defmodule OpenPollStreamsWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
+  end
+
+  scope "/", OpenPollStreamsWeb do
+    pipe_through [:browser, :voter]
+
+    live "/p/:id", PollLive.Show
+    post "/p/:id/answer", PollAnswerController, :create
   end
 
   # Other scopes may use custom stacks.
@@ -77,4 +89,6 @@ defmodule OpenPollStreamsWeb.Router do
 
     post "/admins/log-in", AdminSessionController, :create
   end
+
+  defp assign_voter_page(conn, _opts), do: assign(conn, :voter_page, true)
 end
