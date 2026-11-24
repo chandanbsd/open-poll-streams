@@ -6,7 +6,7 @@ defmodule OpenPollStreams.Polls do
   import Ecto.Query
 
   alias OpenPollStreams.Accounts.Admin
-  alias OpenPollStreams.Polls.{Poll, PollOption}
+  alias OpenPollStreams.Polls.{Answer, Poll, PollOption}
   alias OpenPollStreams.Repo
 
   @doc """
@@ -98,6 +98,108 @@ defmodule OpenPollStreams.Polls do
         select: {p.id, p.closes_at}
     )
   end
+
+  @changes_topic "poll_changes"
+  @max_option_id 2_147_483_647
+
+  @doc "PubSub topic on which `{:poll_changed, poll_id}` is broadcast after each saved answer."
+  def changes_topic, do: @changes_topic
+
+  @doc """
+  Saves one answer. The only place answers are written.
+
+  The open check and the insert are one `INSERT ... SELECT`: the row is
+  inserted only if the option belongs to the poll and the poll is open at
+  `now`, so no answer can be saved after `close_poll/2` has returned.
+  Every submission counts; nothing about the voter is stored.
+  """
+  def record_answer(poll_id, option_id, now \\ DateTime.utc_now()) do
+    with {:ok, poll_uuid} <- cast_poll_id(poll_id),
+         {:ok, option_int} <- cast_option_id(option_id) do
+      source =
+        from o in PollOption,
+          join: p in Poll,
+          on: p.id == o.poll_id,
+          where: o.id == ^option_int and p.id == ^poll_uuid and is_nil(p.closed_at),
+          where: is_nil(p.closes_at) or p.closes_at > ^now,
+          select: %{
+            id: type(fragment("gen_random_uuid()"), :binary_id),
+            poll_id: p.id,
+            option_id: o.id,
+            inserted_at: type(^now, :utc_datetime_usec)
+          }
+
+      case Repo.insert_all(Answer, source, returning: true) do
+        {1, [answer]} ->
+          Phoenix.PubSub.broadcast(
+            OpenPollStreams.PubSub,
+            @changes_topic,
+            {:poll_changed, answer.poll_id}
+          )
+
+          {:ok, answer}
+
+        {0, _} ->
+          {:error, refusal_reason(poll_uuid, now)}
+      end
+    else
+      {:error, :bad_poll} -> {:error, :not_found}
+      {:error, :bad_option} -> {:error, :invalid_option}
+    end
+  end
+
+  @doc """
+  Answer counts per option: every option of the poll is a key, `0` when
+  unanswered. `%{}` for an unknown or malformed poll id.
+  """
+  def count_answers(poll_id) do
+    case cast_poll_id(poll_id) do
+      {:ok, uuid} ->
+        counts =
+          Repo.all(
+            from a in Answer,
+              where: a.poll_id == ^uuid,
+              group_by: a.option_id,
+              select: {a.option_id, count(a.id)}
+          )
+          |> Map.new()
+
+        from(o in PollOption, where: o.poll_id == ^uuid, select: o.id)
+        |> Repo.all()
+        |> Map.new(&{&1, Map.get(counts, &1, 0)})
+
+      {:error, _} ->
+        %{}
+    end
+  end
+
+  defp refusal_reason(poll_uuid, now) do
+    case Repo.get(Poll, poll_uuid) do
+      nil -> :not_found
+      poll -> if open?(poll, now), do: :invalid_option, else: :poll_closed
+    end
+  end
+
+  defp cast_poll_id(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, uuid} -> {:ok, uuid}
+      :error -> {:error, :bad_poll}
+    end
+  end
+
+  defp cast_option_id(id) when is_integer(id) and id >= 0 and id <= @max_option_id, do: {:ok, id}
+
+  defp cast_option_id(id) when is_binary(id) do
+    with true <- id =~ ~r/\A[0-9]{1,10}\z/,
+         int = String.to_integer(id),
+         true <- int <= @max_option_id do
+      {:ok, int}
+    else
+      _ -> {:error, :bad_option}
+    end
+  end
+
+  defp cast_option_id(_), do: {:error, :bad_option}
 
   defp preload_options(poll_or_polls) do
     Repo.preload(poll_or_polls, options: from(o in PollOption, order_by: o.position))
