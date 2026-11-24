@@ -7,6 +7,10 @@ defmodule OpenPollStreams.PollCache do
   process, which re-checks the table and reads once. An unknown or malformed id
   returns `nil` and is not cached. `invalidate/1` drops an entry, for when a
   poll's stored state changes (it is closed by hand).
+
+  The table is protected: any process reads it, only this process writes. That
+  makes `invalidate/1` a call, so it runs after a fill already in flight and a
+  poll read before a close cannot be cached after the invalidation.
   """
 
   use GenServer
@@ -28,8 +32,10 @@ defmodule OpenPollStreams.PollCache do
 
   @spec invalidate(String.t()) :: :ok
   def invalidate(poll_id) do
-    with {:ok, id} <- Ecto.UUID.cast(poll_id), do: :ets.delete(@table, id)
-    :ok
+    case Ecto.UUID.cast(poll_id) do
+      {:ok, id} -> GenServer.call(__MODULE__, {:invalidate, id})
+      :error -> :ok
+    end
   end
 
   defp lookup(id) do
@@ -41,7 +47,7 @@ defmodule OpenPollStreams.PollCache do
 
   @impl true
   def init(_opts) do
-    :ets.new(@table, [:named_table, :public, :set, read_concurrency: true])
+    :ets.new(@table, [:named_table, :protected, :set, read_concurrency: true])
     {:ok, nil}
   end
 
@@ -50,11 +56,22 @@ defmodule OpenPollStreams.PollCache do
     # Another caller may have filled the entry while this call waited.
     poll =
       lookup(id) ||
-        with %Poll{} = poll <- Polls.get_poll(id) do
+        with %Poll{} = poll <- load(id) do
           :ets.insert(@table, {id, poll})
           poll
         end
 
     {:reply, poll, state}
+  end
+
+  def handle_call({:invalidate, id}, _from, state) do
+    :ets.delete(@table, id)
+    {:reply, :ok, state}
+  end
+
+  # The loader is configurable only so a test can hold a read open.
+  defp load(id) do
+    loader = Application.get_env(:open_poll_streams, :poll_cache_loader, &Polls.get_poll/1)
+    loader.(id)
   end
 end

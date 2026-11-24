@@ -7,6 +7,7 @@ defmodule OpenPollStreams.PollCacheTest do
   import OpenPollStreams.PollsFixtures
 
   alias OpenPollStreams.PollCache
+  alias OpenPollStreams.Polls
   alias OpenPollStreams.Polls.Poll
 
   setup do
@@ -87,5 +88,38 @@ defmodule OpenPollStreams.PollCacheTest do
     assert %Poll{} = PollCache.fetch(poll.id)
     # A single uncontended fetch costs the same as the 100 concurrent ones.
     assert drain_queries() == single
+  end
+
+  test "an invalidation during a fill is not undone by the fill", %{poll: poll} do
+    test_pid = self()
+
+    # A loader that reads the poll, then holds the fill open until released.
+    Application.put_env(:open_poll_streams, :poll_cache_loader, fn id ->
+      stale = Polls.get_poll(id)
+      send(test_pid, {:read, self()})
+
+      receive do
+        :release -> stale
+      end
+    end)
+
+    on_exit(fn -> Application.delete_env(:open_poll_streams, :poll_cache_loader) end)
+
+    fill = Task.async(fn -> PollCache.fetch(poll.id) end)
+    assert_receive {:read, loader}, 1000
+
+    # The poll is closed after the fill read it, then the cache is invalidated.
+    {:ok, _} = Polls.close_poll(poll.id, DateTime.utc_now())
+    invalidation = Task.async(fn -> PollCache.invalidate(poll.id) end)
+    # Nothing waits for the invalidation here: it queues behind the fill.
+    early = Task.yield(invalidation, 100)
+
+    send(loader, :release)
+    assert %Poll{closed_at: nil} = Task.await(fill)
+    # Task.yield consumed the reply if the invalidation finished early.
+    assert {:ok, :ok} = early || {:ok, Task.await(invalidation)}
+
+    Application.delete_env(:open_poll_streams, :poll_cache_loader)
+    assert %Poll{closed_at: %DateTime{}} = PollCache.fetch(poll.id)
   end
 end

@@ -13,7 +13,8 @@ defmodule OpenPollStreams.Tally do
   this process, which re-checks the table and counts once, so a crowd of
   first viewers causes one count, not one each.
 
-  The table is public so reads never queue behind this process; only this
+  The table is public so that the tests can drop an entry to start from a cold
+  cache. Reads never queue behind this process, and in production only this
   process writes to it.
   """
 

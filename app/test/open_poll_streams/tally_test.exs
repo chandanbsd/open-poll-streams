@@ -149,20 +149,48 @@ defmodule OpenPollStreams.TallyTest do
     assert :ets.lookup(Tally, "not-a-uuid") == []
   end
 
-  test "totals are broadcast only to the totals topic of that poll", %{
+  # Subscribes a separate process to a topic and forwards what it receives to
+  # the test as {tag, message}.
+  defp forward_topic(topic, tag) do
+    test_pid = self()
+
+    pid =
+      spawn_link(fn ->
+        Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, topic)
+        send(test_pid, {:subscribed, self()})
+        forward_loop(test_pid, tag)
+      end)
+
+    assert_receive {:subscribed, ^pid}, 1000
+  end
+
+  defp forward_loop(test_pid, tag) do
+    receive do
+      message ->
+        send(test_pid, {tag, message})
+        forward_loop(test_pid, tag)
+    end
+  end
+
+  test "totals reach the subscribers of that poll's topic and no other", %{
     admin: admin,
     poll: poll,
     a: a
   } do
     other = poll_fixture(admin)
-    Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, Tally.totals_topic(other.id))
+    # Cached, so a wrong implementation that broadcasts to every cached poll shows.
+    Tally.current(other.id)
+
+    # The test process hears poll A's topic only; a second process hears B's.
     Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, Tally.totals_topic(poll.id))
+    forward_topic(Tally.totals_topic(other.id), :other)
     poll_id = poll.id
-    other_id = other.id
 
     {:ok, _} = Polls.record_answer(poll.id, a)
     assert_receive {:totals, ^poll_id, %{total: 1}}, 1000
-    refute_receive {:totals, ^other_id, _}, 150
+    # Exactly one message for A, and none for B.
+    refute_receive {:totals, _, _}, 150
+    refute_receive {:other, _}, 10
   end
 
   test "totals_topic/1 names the poll's topic" do
