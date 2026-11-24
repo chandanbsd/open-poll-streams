@@ -7,6 +7,19 @@
 # General application configuration
 import Config
 
+config :open_poll_streams, :scopes,
+  admin: [
+    default: true,
+    module: OpenPollStreams.Accounts.Scope,
+    assign_key: :current_scope,
+    access_path: [:admin, :id],
+    schema_key: :admin_id,
+    schema_type: :binary_id,
+    schema_table: :admins,
+    test_data_fixture: OpenPollStreams.AccountsFixtures,
+    test_setup_helper: :register_and_log_in_admin
+  ]
+
 config :open_poll_streams,
   ecto_repos: [OpenPollStreams.Repo],
   generators: [timestamp_type: :utc_datetime]
