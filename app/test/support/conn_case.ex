@@ -33,6 +33,7 @@ defmodule OpenPollStreamsWeb.ConnCase do
 
   setup tags do
     OpenPollStreams.DataCase.setup_sandbox(tags)
+    OpenPollStreams.RateLimiter.reset_all()
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 

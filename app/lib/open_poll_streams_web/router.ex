@@ -13,6 +13,10 @@ defmodule OpenPollStreamsWeb.Router do
     plug :fetch_current_scope_for_admin
   end
 
+  pipeline :login_rate_limit do
+    plug OpenPollStreamsWeb.Plugs.LoginRateLimit
+  end
+
   pipeline :api do
     plug :accepts, ["json"]
   end
@@ -65,7 +69,12 @@ defmodule OpenPollStreamsWeb.Router do
       live "/admins/log-in", AdminLive.Login, :new
     end
 
-    post "/admins/log-in", AdminSessionController, :create
     delete "/admins/log-out", AdminSessionController, :delete
+  end
+
+  scope "/", OpenPollStreamsWeb do
+    pipe_through [:browser, :login_rate_limit]
+
+    post "/admins/log-in", AdminSessionController, :create
   end
 end

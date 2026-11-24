@@ -24,6 +24,9 @@ config :open_poll_streams,
   ecto_repos: [OpenPollStreams.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+# Admin sign-in attempts allowed per client IP in one fixed window.
+config :open_poll_streams, :login_rate_limit, limit: 5, window_ms: 60_000
+
 # The local mailer adapter keeps mail in memory and sends nothing. The app has
 # no email feature; the mailer exists only because the auth generator needs it.
 config :open_poll_streams, OpenPollStreams.Mailer, adapter: Swoosh.Adapters.Local
