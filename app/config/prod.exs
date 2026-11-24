@@ -20,6 +20,9 @@ config :open_poll_streams, OpenPollStreamsWeb.Endpoint,
     ]
   ]
 
+# Disable Swoosh local memory storage
+config :swoosh, local: false
+
 # Do not print debug messages in production
 config :logger, level: :info
 

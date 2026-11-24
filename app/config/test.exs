@@ -20,6 +20,9 @@ config :open_poll_streams, OpenPollStreamsWeb.Endpoint,
   secret_key_base: "VflCTqGvoTI98uY0jzHFUTMypmaD5ocwD7aTd6x4FYIIeIb8fl7/FpE7E2YPuX49",
   server: false
 
+# In test we do not send emails
+config :open_poll_streams, OpenPollStreams.Mailer, adapter: Swoosh.Adapters.Test
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 

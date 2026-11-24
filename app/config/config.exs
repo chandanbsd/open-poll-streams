@@ -11,6 +11,13 @@ config :open_poll_streams,
   ecto_repos: [OpenPollStreams.Repo],
   generators: [timestamp_type: :utc_datetime]
 
+# The local mailer adapter keeps mail in memory and sends nothing. The app has
+# no email feature; the mailer exists only because the auth generator needs it.
+config :open_poll_streams, OpenPollStreams.Mailer, adapter: Swoosh.Adapters.Local
+
+# No API client: no sending adapter is used
+config :swoosh, :api_client, false
+
 # Configure the endpoint
 config :open_poll_streams, OpenPollStreamsWeb.Endpoint,
   url: [host: "localhost"],
