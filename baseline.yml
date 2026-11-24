@@ -5,5 +5,4 @@ artifact_map:
   plan: ["docs/superpowers/plans/**"]
   other: []
 # Folders whose changes are code for PR-kind purposes, apart from each folder's own README.md and AGENTS.md
-# Empty at bootstrap: the spec decides the project layout, and the folders are listed here once it has.
-stack_folders: []
+stack_folders: [app, deploy, .github]
