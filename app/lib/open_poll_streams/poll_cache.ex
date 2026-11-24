@@ -30,12 +30,35 @@ defmodule OpenPollStreams.PollCache do
     end
   end
 
+  # Longer than a fill (10 s fetch timeout) and Ecto's 15 s default query
+  # timeout, so a slow read does not make the caller exit. Tests lower it.
+  @invalidate_timeout_ms 30_000
+
   @spec invalidate(String.t()) :: :ok
   def invalidate(poll_id) do
     case Ecto.UUID.cast(poll_id) do
-      {:ok, id} -> GenServer.call(__MODULE__, {:invalidate, id})
+      {:ok, id} -> GenServer.call(__MODULE__, {:invalidate, id}, invalidate_timeout())
       :error -> :ok
     end
+  end
+
+  @doc """
+  Drops an entry without waiting: the fallback when `invalidate/1` timed out.
+  """
+  @spec invalidate_later(String.t()) :: :ok
+  def invalidate_later(poll_id) do
+    case Ecto.UUID.cast(poll_id) do
+      {:ok, id} -> GenServer.cast(__MODULE__, {:invalidate, id})
+      :error -> :ok
+    end
+  end
+
+  defp invalidate_timeout do
+    Application.get_env(
+      :open_poll_streams,
+      :poll_cache_invalidate_timeout_ms,
+      @invalidate_timeout_ms
+    )
   end
 
   defp lookup(id) do
@@ -67,6 +90,12 @@ defmodule OpenPollStreams.PollCache do
   def handle_call({:invalidate, id}, _from, state) do
     :ets.delete(@table, id)
     {:reply, :ok, state}
+  end
+
+  @impl true
+  def handle_cast({:invalidate, id}, state) do
+    :ets.delete(@table, id)
+    {:noreply, state}
   end
 
   # The loader is configurable only so a test can hold a read open.

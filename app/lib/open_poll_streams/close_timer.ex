@@ -20,9 +20,13 @@ defmodule OpenPollStreams.CloseTimer do
 
   use GenServer
 
+  require Logger
+
   alias OpenPollStreams.Polls
 
   @default_max_delay_ms 86_400_000
+  @default_retry_ms 1_000
+  @max_retries 5
 
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
@@ -45,7 +49,9 @@ defmodule OpenPollStreams.CloseTimer do
         Application.get_env(:open_poll_streams, :close_timer_rescan, false)
       end)
 
-    if rescan?, do: {:ok, %{timers: %{}}, {:continue, :rescan}}, else: {:ok, %{timers: %{}}}
+    if rescan?,
+      do: {:ok, %{timers: %{}, retries: %{}}, {:continue, :rescan}},
+      else: {:ok, %{timers: %{}, retries: %{}}}
   end
 
   @impl true
@@ -60,9 +66,10 @@ defmodule OpenPollStreams.CloseTimer do
 
   @impl true
   def handle_cast({:schedule, poll_id, closes_at}, state),
-    do: {:noreply, arm(state, poll_id, closes_at)}
+    do: {:noreply, state |> forget_retries(poll_id) |> arm(poll_id, closes_at)}
 
-  def handle_cast({:cancel, poll_id}, state), do: {:noreply, disarm(state, poll_id)}
+  def handle_cast({:cancel, poll_id}, state),
+    do: {:noreply, state |> forget_retries(poll_id) |> disarm(poll_id)}
 
   @impl true
   def handle_info({:fire, poll_id, closes_at, token}, state) do
@@ -73,8 +80,7 @@ defmodule OpenPollStreams.CloseTimer do
         if remaining_ms(closes_at) > 0 do
           {:noreply, arm(state, poll_id, closes_at)}
         else
-          wake(poll_id)
-          {:noreply, state}
+          {:noreply, wake(state, poll_id, closes_at)}
         end
 
       _stale ->
@@ -84,10 +90,13 @@ defmodule OpenPollStreams.CloseTimer do
 
   def handle_info(_other, state), do: {:noreply, state}
 
-  defp arm(state, poll_id, closes_at) do
+  defp forget_retries(state, poll_id),
+    do: %{state | retries: Map.delete(state.retries, poll_id)}
+
+  defp arm(state, poll_id, closes_at, delay \\ nil) do
     state = disarm(state, poll_id)
     token = make_ref()
-    delay = min(remaining_ms(closes_at), max_delay_ms())
+    delay = delay || min(remaining_ms(closes_at), max_delay_ms())
     timer = Process.send_after(self(), {:fire, poll_id, closes_at, token}, delay)
     %{state | timers: Map.put(state.timers, poll_id, {timer, token})}
   end
@@ -115,11 +124,38 @@ defmodule OpenPollStreams.CloseTimer do
   end
 
   # Closed by hand (or deleted) in the meantime: the hand close already told
-  # the watchers.
-  defp wake(poll_id) do
-    case Polls.get_poll(poll_id) do
+  # the watchers. A failure here must not crash the process, which would drop
+  # every other armed timer: the poll is tried again after a short back-off.
+  defp wake(state, poll_id, closes_at) do
+    case poll_reader().(poll_id) do
       %{closed_at: nil} -> Polls.broadcast_closed(poll_id)
       _closed_or_gone -> :ok
     end
+
+    %{state | retries: Map.delete(state.retries, poll_id)}
+  rescue
+    exception -> retry(state, poll_id, closes_at, exception.__struct__)
+  catch
+    :exit, _reason -> retry(state, poll_id, closes_at, :exit)
   end
+
+  defp retry(state, poll_id, closes_at, kind) do
+    attempts = Map.get(state.retries, poll_id, 0) + 1
+
+    if attempts > @max_retries do
+      Logger.error("close timer: giving up on poll #{poll_id} after #{@max_retries} retries")
+      %{state | retries: Map.delete(state.retries, poll_id)}
+    else
+      Logger.error("close timer: waking poll #{poll_id} failed (#{inspect(kind)}), will retry")
+      state = arm(state, poll_id, closes_at, retry_ms())
+      %{state | retries: Map.put(state.retries, poll_id, attempts)}
+    end
+  end
+
+  defp retry_ms,
+    do: Application.get_env(:open_poll_streams, :close_timer_retry_ms, @default_retry_ms)
+
+  # The re-read is configurable only so a test can make it fail.
+  defp poll_reader,
+    do: Application.get_env(:open_poll_streams, :close_timer_poll_reader, &Polls.get_poll/1)
 end

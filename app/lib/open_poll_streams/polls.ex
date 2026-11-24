@@ -5,6 +5,8 @@ defmodule OpenPollStreams.Polls do
 
   import Ecto.Query
 
+  require Logger
+
   alias OpenPollStreams.Accounts.Admin
   alias OpenPollStreams.{CloseTimer, PollCache}
   alias OpenPollStreams.Polls.{Answer, Poll, PollOption}
@@ -90,7 +92,7 @@ defmodule OpenPollStreams.Polls do
         {1, [poll]} ->
           # The invalidation comes after the commit: a cache fill in flight is
           # served first, so no open copy of the poll outlives it.
-          PollCache.invalidate(poll.id)
+          invalidate_cache(poll.id)
           broadcast_closed(poll.id)
           CloseTimer.cancel(poll.id)
           {:ok, preload_options(poll)}
@@ -103,6 +105,16 @@ defmodule OpenPollStreams.Polls do
     else
       :error -> {:error, :not_found}
     end
+  end
+
+  # The cache must never stop a close from being announced: if the call times
+  # out (a slow fill ahead of it), drop the entry later and carry on.
+  defp invalidate_cache(poll_id) do
+    PollCache.invalidate(poll_id)
+  catch
+    :exit, _reason ->
+      Logger.error("polls: cache invalidation for closed poll #{poll_id} timed out")
+      PollCache.invalidate_later(poll_id)
   end
 
   @doc "Whether the poll accepts answers at `now`."

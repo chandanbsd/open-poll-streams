@@ -6,7 +6,7 @@ defmodule OpenPollStreams.PollsClosingTest do
   import OpenPollStreams.AccountsFixtures
   import OpenPollStreams.PollsFixtures
 
-  alias OpenPollStreams.PollCache
+  alias OpenPollStreams.{CloseTimer, PollCache}
   alias OpenPollStreams.Polls
 
   @now ~U[2030-01-01 12:00:00.000000Z]
@@ -90,5 +90,59 @@ defmodule OpenPollStreams.PollsClosingTest do
 
     id = poll.id
     assert_receive {:totals, ^id, %{total: 0}}, 1000
+  end
+
+  describe "when the cache is busy" do
+    setup do
+      Application.put_env(:open_poll_streams, :poll_cache_invalidate_timeout_ms, 50)
+
+      on_exit(fn ->
+        Application.delete_env(:open_poll_streams, :poll_cache_invalidate_timeout_ms)
+        Application.delete_env(:open_poll_streams, :poll_cache_loader)
+      end)
+    end
+
+    test "close_poll still announces, cancels and drops the cache entry later", %{admin: admin} do
+      closes_at = DateTime.add(DateTime.utc_now(), 60, :second)
+      poll = poll_fixture(admin, %{closes_at: closes_at}, DateTime.utc_now())
+      id = poll.id
+      test_pid = self()
+
+      # A fill that has read the poll and is held open.
+      Application.put_env(:open_poll_streams, :poll_cache_loader, fn id ->
+        stale = Polls.get_poll(id)
+        send(test_pid, {:read, self()})
+
+        receive do
+          :release -> stale
+        end
+      end)
+
+      fill = Task.async(fn -> PollCache.fetch(id) end)
+      assert_receive {:read, loader}, 1000
+      _ = :sys.get_state(CloseTimer)
+      assert Map.has_key?(:sys.get_state(CloseTimer).timers, id)
+
+      Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, Polls.status_topic(id))
+      Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, Polls.changes_topic())
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, _} = Polls.close_poll(id, DateTime.utc_now())
+        end)
+
+      assert log =~ "cache invalidation for closed poll #{id} timed out"
+      assert_receive {:poll_closed, ^id}
+      assert_receive {:poll_changed, ^id}
+      _ = :sys.get_state(CloseTimer)
+      refute Map.has_key?(:sys.get_state(CloseTimer).timers, id)
+
+      send(loader, :release)
+      assert %{closed_at: nil} = Task.await(fill)
+      # The queued invalidation runs after the fill: the next fetch is fresh.
+      Application.delete_env(:open_poll_streams, :poll_cache_loader)
+      _ = :sys.get_state(PollCache)
+      assert %{closed_at: %DateTime{}} = PollCache.fetch(id)
+    end
   end
 end
