@@ -6,6 +6,7 @@ defmodule OpenPollStreams.Polls do
   import Ecto.Query
 
   alias OpenPollStreams.Accounts.Admin
+  alias OpenPollStreams.{CloseTimer, PollCache}
   alias OpenPollStreams.Polls.{Answer, Poll, PollOption}
   alias OpenPollStreams.Repo
 
@@ -34,7 +35,16 @@ defmodule OpenPollStreams.Polls do
         {:ok, preload_options(poll)}
       end
     end)
+    |> schedule_close()
   end
+
+  # After the commit, so the timer never knows a poll the database does not.
+  defp schedule_close({:ok, %Poll{closes_at: %DateTime{} = closes_at} = poll} = result) do
+    CloseTimer.schedule(poll.id, closes_at)
+    result
+  end
+
+  defp schedule_close(result), do: result
 
   @doc """
   Changeset for a poll form, validated against the clock `now`.
@@ -66,6 +76,11 @@ defmodule OpenPollStreams.Polls do
 
   @doc """
   Closes a poll by hand at `now`. Atomic: only one caller can close a poll.
+
+  After the update has committed it drops the cached poll, tells the watchers
+  (`{:poll_closed, id}` on `status_topic/1`, `{:poll_changed, id}` on
+  `changes_topic/0`) and cancels the poll's timer. A failed close does none of
+  this.
   """
   def close_poll(poll_id, now) do
     with {:ok, uuid} <- Ecto.UUID.cast(poll_id) do
@@ -73,6 +88,11 @@ defmodule OpenPollStreams.Polls do
 
       case Repo.update_all(query, set: [closed_at: now]) do
         {1, [poll]} ->
+          # The invalidation comes after the commit: a cache fill in flight is
+          # served first, so no open copy of the poll outlives it.
+          PollCache.invalidate(poll.id)
+          broadcast_closed(poll.id)
+          CloseTimer.cancel(poll.id)
           {:ok, preload_options(poll)}
 
         {0, _} ->
@@ -101,6 +121,24 @@ defmodule OpenPollStreams.Polls do
 
   @changes_topic "poll_changes"
   @max_option_id 2_147_483_647
+
+  @doc "PubSub topic on which `{:poll_closed, poll_id}` is broadcast when a poll closes."
+  @spec status_topic(String.t()) :: String.t()
+  def status_topic(poll_id), do: "poll:" <> poll_id <> ":status"
+
+  @doc """
+  Tells the watchers that a poll is closed: `{:poll_closed, poll_id}` on its
+  status topic, then `{:poll_changed, poll_id}` so the Tally pushes final totals.
+  """
+  def broadcast_closed(poll_id) do
+    Phoenix.PubSub.broadcast(
+      OpenPollStreams.PubSub,
+      status_topic(poll_id),
+      {:poll_closed, poll_id}
+    )
+
+    Phoenix.PubSub.broadcast(OpenPollStreams.PubSub, @changes_topic, {:poll_changed, poll_id})
+  end
 
   @doc "PubSub topic on which `{:poll_changed, poll_id}` is broadcast after each saved answer."
   def changes_topic, do: @changes_topic

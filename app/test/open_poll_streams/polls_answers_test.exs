@@ -134,7 +134,6 @@ defmodule OpenPollStreams.PollsAnswersTest do
     a: a
   } do
     assert Polls.changes_topic() == "poll_changes"
-    Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, Polls.changes_topic())
 
     other = poll_fixture(admin, %{}, @now)
     [foreign | _] = Enum.map(other.options, & &1.id)
@@ -142,10 +141,13 @@ defmodule OpenPollStreams.PollsAnswersTest do
     [closed_option | _] = Enum.map(closed.options, & &1.id)
     {:ok, _} = Polls.close_poll(closed.id, @now)
 
+    # Subscribe after the setup: closing a poll also broadcasts on this topic.
+    Phoenix.PubSub.subscribe(OpenPollStreams.PubSub, Polls.changes_topic())
+
+    assert {:error, :poll_closed} = Polls.record_answer(closed.id, closed_option, @now)
     assert {:error, :invalid_option} = Polls.record_answer(poll.id, "x", @now)
     assert {:error, :invalid_option} = Polls.record_answer(poll.id, foreign, @now)
     assert {:error, :invalid_option} = Polls.record_answer(poll.id, 2_000_000_000, @now)
-    assert {:error, :poll_closed} = Polls.record_answer(closed.id, closed_option, @now)
     refute_receive {:poll_changed, _}, 50
 
     assert {:ok, _} = Polls.record_answer(poll.id, a, @now)

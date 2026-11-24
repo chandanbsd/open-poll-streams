@@ -109,7 +109,13 @@ defmodule OpenPollStreams.PollCacheTest do
     assert_receive {:read, loader}, 1000
 
     # The poll is closed after the fill read it, then the cache is invalidated.
-    {:ok, _} = Polls.close_poll(poll.id, DateTime.utc_now())
+    # The close is written directly: Polls.close_poll/2 would invalidate itself
+    # and queue behind the held fill, which is what the test does by hand below.
+    {1, _} =
+      Repo.update_all(from(p in Poll, where: p.id == ^poll.id),
+        set: [closed_at: DateTime.utc_now()]
+      )
+
     invalidation = Task.async(fn -> PollCache.invalidate(poll.id) end)
     # Nothing waits for the invalidation here: it queues behind the fill.
     early = Task.yield(invalidation, 100)

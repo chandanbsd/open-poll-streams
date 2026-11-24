@@ -26,6 +26,9 @@ config :open_poll_streams, OpenPollStreamsWeb.Endpoint,
 # A short tally interval keeps the tick tests fast.
 config :open_poll_streams, :tally_interval_ms, 10
 
+# The application's own close timer must not query outside the sandbox.
+config :open_poll_streams, :close_timer_rescan, false
+
 # In test we do not send emails
 config :open_poll_streams, OpenPollStreams.Mailer, adapter: Swoosh.Adapters.Test
 

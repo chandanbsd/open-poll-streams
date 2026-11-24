@@ -30,6 +30,9 @@ config :open_poll_streams, :login_rate_limit, limit: 5, window_ms: 60_000
 # Live totals are counted and pushed at most once per interval per poll.
 config :open_poll_streams, :tally_interval_ms, 1000
 
+# The close timer schedules the pending closes in the database when it starts.
+config :open_poll_streams, :close_timer_rescan, true
+
 # The local mailer adapter keeps mail in memory and sends nothing. The app has
 # no email feature; the mailer exists only because the auth generator needs it.
 config :open_poll_streams, OpenPollStreams.Mailer, adapter: Swoosh.Adapters.Local

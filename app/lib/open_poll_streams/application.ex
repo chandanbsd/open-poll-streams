@@ -15,6 +15,7 @@ defmodule OpenPollStreams.Application do
       OpenPollStreams.RateLimiter,
       OpenPollStreams.Tally,
       OpenPollStreams.PollCache,
+      OpenPollStreams.CloseTimer,
       # Start a worker by calling: OpenPollStreams.Worker.start_link(arg)
       # {OpenPollStreams.Worker, arg},
       # Start to serve requests, typically the last entry
