@@ -4,35 +4,14 @@ defmodule OpenPollStreamsWeb.AdminSessionController do
   alias OpenPollStreams.Accounts
   alias OpenPollStreamsWeb.AdminAuth
 
-  def create(conn, %{"_action" => "confirmed"} = params) do
-    create(conn, params, "Admin confirmed successfully.")
-  end
+  def create(conn, params), do: create(conn, params, "Welcome back!")
 
-  def create(conn, params) do
-    create(conn, params, "Welcome back!")
-  end
-
-  # magic link login
-  defp create(conn, %{"admin" => %{"token" => token} = admin_params}, info) do
-    case Accounts.login_admin_by_magic_link(token) do
-      {:ok, {admin, tokens_to_disconnect}} ->
-        AdminAuth.disconnect_sessions(tokens_to_disconnect)
-
-        conn
-        |> put_flash(:info, info)
-        |> AdminAuth.log_in_admin(admin, admin_params)
-
-      _ ->
-        conn
-        |> put_flash(:error, "The link is invalid or it has expired.")
-        |> redirect(to: ~p"/admins/log-in")
-    end
-  end
-
-  # email + password login
-  defp create(conn, %{"admin" => admin_params}, info) do
-    %{"email" => email, "password" => password} = admin_params
-
+  defp create(
+         conn,
+         %{"admin" => %{"email" => email, "password" => password} = admin_params},
+         info
+       )
+       when is_binary(email) and is_binary(password) do
     if admin = Accounts.get_admin_by_email_and_password(email, password) do
       conn
       |> put_flash(:info, info)
@@ -44,6 +23,13 @@ defmodule OpenPollStreamsWeb.AdminSessionController do
       |> put_flash(:email, String.slice(email, 0, 160))
       |> redirect(to: ~p"/admins/log-in")
     end
+  end
+
+  # Anything without an email and a password gets the same answer as a wrong password.
+  defp create(conn, _params, _info) do
+    conn
+    |> put_flash(:error, "Invalid email or password")
+    |> redirect(to: ~p"/admins/log-in")
   end
 
   def update_password(conn, %{"admin" => admin_params} = params) do

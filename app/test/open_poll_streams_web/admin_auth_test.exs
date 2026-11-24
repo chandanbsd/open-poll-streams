@@ -25,7 +25,7 @@ defmodule OpenPollStreamsWeb.AdminAuthTest do
       conn = AdminAuth.log_in_admin(conn, admin)
       assert token = get_session(conn, :admin_token)
       assert get_session(conn, :live_socket_id) == "admins_sessions:#{Base.url_encode64(token)}"
-      assert redirected_to(conn) == ~p"/"
+      assert redirected_to(conn) == "/admin"
       assert Accounts.get_admin_by_session_token(token)
     end
 
@@ -64,7 +64,10 @@ defmodule OpenPollStreamsWeb.AdminAuthTest do
       assert redirected_to(conn) == "/hello"
     end
 
-    test "clears the return-to path from the session after logging in", %{conn: conn, admin: admin} do
+    test "clears the return-to path from the session after logging in", %{
+      conn: conn,
+      admin: admin
+    } do
       conn =
         conn
         |> assign(:current_scope, Scope.for_admin(admin))
@@ -85,13 +88,16 @@ defmodule OpenPollStreamsWeb.AdminAuthTest do
       assert max_age == @remember_me_cookie_max_age
     end
 
-    test "redirects to settings when admin is already logged in", %{conn: conn, admin: admin} do
+    test "redirects to the admin area when admin is already logged in", %{
+      conn: conn,
+      admin: admin
+    } do
       conn =
         conn
         |> assign(:current_scope, Scope.for_admin(admin))
         |> AdminAuth.log_in_admin(admin)
 
-      assert redirected_to(conn) == ~p"/admins/settings"
+      assert redirected_to(conn) == "/admin"
     end
 
     test "writes a cookie if remember_me was set in previous session", %{conn: conn, admin: admin} do
@@ -159,7 +165,9 @@ defmodule OpenPollStreamsWeb.AdminAuthTest do
       admin_token = Accounts.generate_admin_session_token(admin)
 
       conn =
-        conn |> put_session(:admin_token, admin_token) |> AdminAuth.fetch_current_scope_for_admin([])
+        conn
+        |> put_session(:admin_token, admin_token)
+        |> AdminAuth.fetch_current_scope_for_admin([])
 
       assert conn.assigns.current_scope.admin.id == admin.id
       assert conn.assigns.current_scope.admin.authenticated_at == admin.authenticated_at
@@ -294,7 +302,10 @@ defmodule OpenPollStreamsWeb.AdminAuthTest do
   end
 
   describe "on_mount :require_sudo_mode" do
-    test "allows admins that have authenticated in the last 10 minutes", %{conn: conn, admin: admin} do
+    test "allows admins that have authenticated in the last 10 minutes", %{
+      conn: conn,
+      admin: admin
+    } do
       admin_token = Accounts.generate_admin_session_token(admin)
       session = conn |> put_session(:admin_token, admin_token) |> get_session()
 

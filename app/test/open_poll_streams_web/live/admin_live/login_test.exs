@@ -9,43 +9,16 @@ defmodule OpenPollStreamsWeb.AdminLive.LoginTest do
       {:ok, _lv, html} = live(conn, ~p"/admins/log-in")
 
       assert html =~ "Log in"
-      assert html =~ "Sign up"
-      assert html =~ "Log in with email"
-    end
-  end
-
-  describe "admin login - magic link" do
-    test "sends magic link email when admin exists", %{conn: conn} do
-      admin = admin_fixture()
-
-      {:ok, lv, _html} = live(conn, ~p"/admins/log-in")
-
-      {:ok, _lv, html} =
-        form(lv, "#login_form_magic", admin: %{email: admin.email})
-        |> render_submit()
-        |> follow_redirect(conn, ~p"/admins/log-in")
-
-      assert html =~ "If your email is in our system"
-
-      assert OpenPollStreams.Repo.get_by!(OpenPollStreams.Accounts.AdminToken, admin_id: admin.id).context ==
-               "login"
-    end
-
-    test "does not disclose if admin is registered", %{conn: conn} do
-      {:ok, lv, _html} = live(conn, ~p"/admins/log-in")
-
-      {:ok, _lv, html} =
-        form(lv, "#login_form_magic", admin: %{email: "idonotexist@example.com"})
-        |> render_submit()
-        |> follow_redirect(conn, ~p"/admins/log-in")
-
-      assert html =~ "If your email is in our system"
+      refute html =~ "Sign up"
+      refute html =~ "Register"
+      refute html =~ "Log in with email"
+      assert html =~ "Password"
     end
   end
 
   describe "admin login - password" do
     test "redirects if admin logs in with valid credentials", %{conn: conn} do
-      admin = admin_fixture() |> set_password()
+      admin = admin_fixture()
 
       {:ok, lv, _html} = live(conn, ~p"/admins/log-in")
 
@@ -56,7 +29,7 @@ defmodule OpenPollStreamsWeb.AdminLive.LoginTest do
 
       conn = submit_form(form, conn)
 
-      assert redirected_to(conn) == ~p"/"
+      assert redirected_to(conn) == "/admin"
     end
 
     test "redirects to login page with a flash error if credentials are invalid", %{
@@ -75,20 +48,6 @@ defmodule OpenPollStreamsWeb.AdminLive.LoginTest do
     end
   end
 
-  describe "login navigation" do
-    test "redirects to registration page when the Register button is clicked", %{conn: conn} do
-      {:ok, lv, _html} = live(conn, ~p"/admins/log-in")
-
-      {:ok, _login_live, login_html} =
-        lv
-        |> element("main a", "Sign up")
-        |> render_click()
-        |> follow_redirect(conn, ~p"/admins/register")
-
-      assert login_html =~ "Register"
-    end
-  end
-
   describe "re-authentication (sudo mode)" do
     setup %{conn: conn} do
       admin = admin_fixture()
@@ -100,10 +59,10 @@ defmodule OpenPollStreamsWeb.AdminLive.LoginTest do
 
       assert html =~ "You need to reauthenticate"
       refute html =~ "Register"
-      assert html =~ "Log in with email"
+      refute html =~ "Log in with email"
 
       assert html =~
-               ~s(<input type="email" name="admin[email]" id="login_form_magic_email" value="#{admin.email}")
+               ~s(<input type="email" name="admin[email]" id="login_form_password_email" value="#{admin.email}")
     end
   end
 end

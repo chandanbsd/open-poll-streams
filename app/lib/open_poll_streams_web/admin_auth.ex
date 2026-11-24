@@ -258,12 +258,8 @@ defmodule OpenPollStreamsWeb.AdminAuth do
   end
 
   @doc "Returns the path to redirect to after log in."
-  # the admin was already logged in, redirect to settings
-  def signed_in_path(%Plug.Conn{assigns: %{current_scope: %Scope{admin: %Accounts.Admin{}}}}) do
-    ~p"/admins/settings"
-  end
-
-  def signed_in_path(_), do: ~p"/"
+  # The admin area is built in a later task; the path is a plain string until its route exists.
+  def signed_in_path(_conn), do: "/admin"
 
   @doc """
   Plug for routes that require the admin to be authenticated.

@@ -12,7 +12,7 @@ defmodule OpenPollStreamsWeb.AdminLive.SettingsTest do
         |> log_in_admin(admin_fixture())
         |> live(~p"/admins/settings")
 
-      assert html =~ "Change Email"
+      refute html =~ "Change Email"
       assert html =~ "Save Password"
     end
 
@@ -34,58 +34,6 @@ defmodule OpenPollStreamsWeb.AdminLive.SettingsTest do
         |> follow_redirect(conn, ~p"/admins/log-in")
 
       assert conn.resp_body =~ "You must re-authenticate to access this page."
-    end
-  end
-
-  describe "update email form" do
-    setup %{conn: conn} do
-      admin = admin_fixture()
-      %{conn: log_in_admin(conn, admin), admin: admin}
-    end
-
-    test "updates the admin email", %{conn: conn, admin: admin} do
-      new_email = unique_admin_email()
-
-      {:ok, lv, _html} = live(conn, ~p"/admins/settings")
-
-      result =
-        lv
-        |> form("#email_form", %{
-          "admin" => %{"email" => new_email}
-        })
-        |> render_submit()
-
-      assert result =~ "A link to confirm your email"
-      assert Accounts.get_admin_by_email(admin.email)
-    end
-
-    test "renders errors with invalid data (phx-change)", %{conn: conn} do
-      {:ok, lv, _html} = live(conn, ~p"/admins/settings")
-
-      result =
-        lv
-        |> element("#email_form")
-        |> render_change(%{
-          "action" => "update_email",
-          "admin" => %{"email" => "with spaces"}
-        })
-
-      assert result =~ "Change Email"
-      assert result =~ "must have the @ sign and no spaces"
-    end
-
-    test "renders errors with invalid data (phx-submit)", %{conn: conn, admin: admin} do
-      {:ok, lv, _html} = live(conn, ~p"/admins/settings")
-
-      result =
-        lv
-        |> form("#email_form", %{
-          "admin" => %{"email" => admin.email}
-        })
-        |> render_submit()
-
-      assert result =~ "Change Email"
-      assert result =~ "did not change"
     end
   end
 
@@ -157,56 +105,6 @@ defmodule OpenPollStreamsWeb.AdminLive.SettingsTest do
       assert result =~ "Save Password"
       assert result =~ "should be at least 12 character(s)"
       assert result =~ "does not match password"
-    end
-  end
-
-  describe "confirm email" do
-    setup %{conn: conn} do
-      admin = admin_fixture()
-      email = unique_admin_email()
-
-      token =
-        extract_admin_token(fn url ->
-          Accounts.deliver_admin_update_email_instructions(%{admin | email: email}, admin.email, url)
-        end)
-
-      %{conn: log_in_admin(conn, admin), token: token, email: email, admin: admin}
-    end
-
-    test "updates the admin email once", %{conn: conn, admin: admin, token: token, email: email} do
-      {:error, redirect} = live(conn, ~p"/admins/settings/confirm-email/#{token}")
-
-      assert {:live_redirect, %{to: path, flash: flash}} = redirect
-      assert path == ~p"/admins/settings"
-      assert %{"info" => message} = flash
-      assert message == "Email changed successfully."
-      refute Accounts.get_admin_by_email(admin.email)
-      assert Accounts.get_admin_by_email(email)
-
-      # use confirm token again
-      {:error, redirect} = live(conn, ~p"/admins/settings/confirm-email/#{token}")
-      assert {:live_redirect, %{to: path, flash: flash}} = redirect
-      assert path == ~p"/admins/settings"
-      assert %{"error" => message} = flash
-      assert message == "Email change link is invalid or it has expired."
-    end
-
-    test "does not update email with invalid token", %{conn: conn, admin: admin} do
-      {:error, redirect} = live(conn, ~p"/admins/settings/confirm-email/oops")
-      assert {:live_redirect, %{to: path, flash: flash}} = redirect
-      assert path == ~p"/admins/settings"
-      assert %{"error" => message} = flash
-      assert message == "Email change link is invalid or it has expired."
-      assert Accounts.get_admin_by_email(admin.email)
-    end
-
-    test "redirects if admin is not logged in", %{token: token} do
-      conn = build_conn()
-      {:error, redirect} = live(conn, ~p"/admins/settings/confirm-email/#{token}")
-      assert {:redirect, %{to: path, flash: flash}} = redirect
-      assert path == ~p"/admins/log-in"
-      assert %{"error" => message} = flash
-      assert message == "You must log in to access this page."
     end
   end
 end

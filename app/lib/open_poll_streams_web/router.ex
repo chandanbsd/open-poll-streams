@@ -52,7 +52,6 @@ defmodule OpenPollStreamsWeb.Router do
     live_session :require_authenticated_admin,
       on_mount: [{OpenPollStreamsWeb.AdminAuth, :require_authenticated}] do
       live "/admins/settings", AdminLive.Settings, :edit
-      live "/admins/settings/confirm-email/:token", AdminLive.Settings, :confirm_email
     end
 
     post "/admins/update-password", AdminSessionController, :update_password
@@ -63,9 +62,7 @@ defmodule OpenPollStreamsWeb.Router do
 
     live_session :current_admin,
       on_mount: [{OpenPollStreamsWeb.AdminAuth, :mount_current_scope}] do
-      live "/admins/register", AdminLive.Registration, :new
       live "/admins/log-in", AdminLive.Login, :new
-      live "/admins/log-in/:token", AdminLive.Confirmation, :new
     end
 
     post "/admins/log-in", AdminSessionController, :create
