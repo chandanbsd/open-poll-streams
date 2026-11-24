@@ -27,6 +27,9 @@ config :open_poll_streams,
 # Admin sign-in attempts allowed per client IP in one fixed window.
 config :open_poll_streams, :login_rate_limit, limit: 5, window_ms: 60_000
 
+# Live totals are counted and pushed at most once per interval per poll.
+config :open_poll_streams, :tally_interval_ms, 1000
+
 # The local mailer adapter keeps mail in memory and sends nothing. The app has
 # no email feature; the mailer exists only because the auth generator needs it.
 config :open_poll_streams, OpenPollStreams.Mailer, adapter: Swoosh.Adapters.Local

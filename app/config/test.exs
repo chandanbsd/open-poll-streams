@@ -23,6 +23,9 @@ config :open_poll_streams, OpenPollStreamsWeb.Endpoint,
   secret_key_base: "VflCTqGvoTI98uY0jzHFUTMypmaD5ocwD7aTd6x4FYIIeIb8fl7/FpE7E2YPuX49",
   server: false
 
+# A short tally interval keeps the tick tests fast.
+config :open_poll_streams, :tally_interval_ms, 10
+
 # In test we do not send emails
 config :open_poll_streams, OpenPollStreams.Mailer, adapter: Swoosh.Adapters.Test
 

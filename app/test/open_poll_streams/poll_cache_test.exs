@@ -1,0 +1,91 @@
+defmodule OpenPollStreams.PollCacheTest do
+  # async: false: the PollCache process runs the query, so it has to share the
+  # test's sandbox connection.
+  use OpenPollStreams.DataCase, async: false
+
+  import OpenPollStreams.AccountsFixtures
+  import OpenPollStreams.PollsFixtures
+
+  alias OpenPollStreams.PollCache
+  alias OpenPollStreams.Polls.Poll
+
+  setup do
+    %{poll: poll_fixture(admin_fixture())}
+  end
+
+  # Counts every Repo query made by any process while the test runs.
+  defp count_queries do
+    test_pid = self()
+    handler_id = {__MODULE__, make_ref()}
+
+    :telemetry.attach(
+      handler_id,
+      [:open_poll_streams, :repo, :query],
+      fn _event, _measurements, _metadata, _config -> send(test_pid, :query) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+  end
+
+  defp drain_queries(acc \\ 0) do
+    receive do
+      :query -> drain_queries(acc + 1)
+    after
+      50 -> acc
+    end
+  end
+
+  test "fetch/1 queries the database once per poll, then serves the cache", %{poll: poll} do
+    count_queries()
+
+    assert %Poll{id: id, options: [_, _]} = PollCache.fetch(poll.id)
+    assert id == poll.id
+    queries = drain_queries()
+    assert queries > 0
+
+    assert %Poll{id: ^id} = PollCache.fetch(poll.id)
+    assert drain_queries() == 0
+  end
+
+  test "fetch/1 returns nil for a malformed id without a query" do
+    count_queries()
+    assert PollCache.fetch("not-a-uuid") == nil
+    assert PollCache.fetch(nil) == nil
+    assert drain_queries() == 0
+  end
+
+  test "fetch/1 returns nil for an unknown poll and does not cache it" do
+    unknown = Ecto.UUID.generate()
+    assert PollCache.fetch(unknown) == nil
+    assert :ets.lookup(PollCache, unknown) == []
+  end
+
+  test "invalidate/1 makes the next fetch read the database again", %{poll: poll} do
+    count_queries()
+    assert %Poll{} = PollCache.fetch(poll.id)
+    first = drain_queries()
+
+    assert :ok = PollCache.invalidate(poll.id)
+    assert %Poll{} = PollCache.fetch(poll.id)
+    assert drain_queries() == first
+  end
+
+  test "simultaneous first fetches cause one database read, not one each", %{poll: poll} do
+    count_queries()
+
+    results =
+      1..100
+      |> Task.async_stream(fn _ -> PollCache.fetch(poll.id) end, max_concurrency: 100)
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    assert Enum.all?(results, &match?(%Poll{}, &1))
+    single = drain_queries()
+    assert single > 0
+
+    PollCache.invalidate(poll.id)
+    assert %Poll{} = PollCache.fetch(poll.id)
+    # A single uncontended fetch costs the same as the 100 concurrent ones.
+    assert drain_queries() == single
+  end
+end

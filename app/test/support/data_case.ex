@@ -38,6 +38,11 @@ defmodule OpenPollStreams.DataCase do
   def setup_sandbox(tags) do
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(OpenPollStreams.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+
+    # Registered after stop_owner, so it runs first: counts what the test
+    # changed while the shared connection is still there, instead of letting
+    # a tick find it gone. An async test cannot share its connection.
+    if not tags[:async], do: on_exit(&OpenPollStreams.Tally.flush/0)
   end
 
   @doc """

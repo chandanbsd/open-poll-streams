@@ -13,6 +13,8 @@ defmodule OpenPollStreams.Application do
       {DNSCluster, query: Application.get_env(:open_poll_streams, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: OpenPollStreams.PubSub},
       OpenPollStreams.RateLimiter,
+      OpenPollStreams.Tally,
+      OpenPollStreams.PollCache,
       # Start a worker by calling: OpenPollStreams.Worker.start_link(arg)
       # {OpenPollStreams.Worker, arg},
       # Start to serve requests, typically the last entry
