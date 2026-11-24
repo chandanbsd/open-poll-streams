@@ -29,8 +29,35 @@ defmodule OpenPollStreams.ReleaseTest do
              Release.create_admins(["a@example.com"])
   end
 
+  test "an email differing only in case counts as already existing" do
+    Release.create_admins(["a@example.com"])
+
+    assert [{"A@Example.com", {:error, :already_exists}}] =
+             Release.create_admins(["A@Example.com"])
+  end
+
   test "an invalid email creates nothing" do
+    before_count = Repo.aggregate(Accounts.Admin, :count)
     assert [{"nope", {:error, :invalid}}] = Release.create_admins(["nope"])
+    assert Repo.aggregate(Accounts.Admin, :count) == before_count
+  end
+
+  test "each result is handed to the callback before the next email is attempted" do
+    parent = self()
+
+    reporter = fn {email, result} ->
+      send(parent, {:reported, email, result})
+      if email == "b@example.com", do: raise("database went away")
+    end
+
+    assert_raise RuntimeError, "database went away", fn ->
+      Release.create_admins(["a@example.com", "b@example.com", "c@example.com"], reporter)
+    end
+
+    assert_received {:reported, "a@example.com", {:ok, pw}}
+    assert Accounts.get_admin_by_email_and_password("a@example.com", pw)
+    refute_received {:reported, "c@example.com", _}
+    refute Repo.get_by(Accounts.Admin, email: "c@example.com")
   end
 
   test "create_admins_from_env prints each new admin once" do

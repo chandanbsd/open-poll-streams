@@ -25,9 +25,16 @@ defmodule OpenPollStreams.Release do
 
   Returns one `{email, result}` per email, where result is `{:ok, password}`,
   `{:error, :already_exists}` or `{:error, :invalid}`. Needs a started repo.
+
+  `on_result` is called with each `{email, result}` right after it is produced,
+  before the next email is attempted.
   """
-  def create_admins(emails) do
-    Enum.map(emails, fn email -> {email, create_admin(email)} end)
+  def create_admins(emails, on_result \\ fn _ -> :ok end) do
+    Enum.map(emails, fn email ->
+      entry = {email, create_admin(email)}
+      on_result.(entry)
+      entry
+    end)
   end
 
   @doc """
@@ -49,7 +56,7 @@ defmodule OpenPollStreams.Release do
     for repo <- repos() do
       {:ok, _, _} =
         Ecto.Migrator.with_repo(repo, fn _repo ->
-          for {email, result} <- create_admins(emails), do: report(email, result)
+          create_admins(emails, fn {email, result} -> report(email, result) end)
         end)
     end
 
