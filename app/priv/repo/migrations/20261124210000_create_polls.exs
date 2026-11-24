@@ -10,7 +10,7 @@ defmodule OpenPollStreams.Repo.Migrations.CreatePolls do
       add :closed_at, :utc_datetime_usec
       add :admin_id, references(:admins, type: :binary_id, on_delete: :restrict), null: false
 
-      timestamps(type: :utc_datetime)
+      timestamps(type: :utc_datetime_usec)
     end
 
     create index(:polls, [:admin_id])

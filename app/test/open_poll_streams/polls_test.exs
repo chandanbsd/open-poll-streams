@@ -6,6 +6,7 @@ defmodule OpenPollStreams.PollsTest do
 
   alias OpenPollStreams.Polls
   alias OpenPollStreams.Polls.Poll
+  alias OpenPollStreams.Repo
 
   @now ~U[2030-01-01 12:00:00.000000Z]
 
@@ -101,13 +102,61 @@ defmodule OpenPollStreams.PollsTest do
     assert Polls.get_poll(Ecto.UUID.generate()) == nil
   end
 
-  test "list_polls returns newest first with options", %{admin: admin} do
-    a = poll_fixture(admin, %{}, @now)
-    b = poll_fixture(admin, %{}, @now)
-    polls = Polls.list_polls()
-    assert Enum.sort(Enum.map(polls, & &1.id)) == Enum.sort([a.id, b.id])
-    assert Enum.all?(polls, &(length(&1.options) == 2))
-    assert polls == Enum.sort_by(polls, &{&1.inserted_at, &1.id}, :desc)
+  test "list_polls returns newest first, ties broken by id descending", %{admin: admin} do
+    insert = fn id, at ->
+      Repo.insert!(%Poll{
+        id: id,
+        question: "q",
+        results_visibility: :everyone_live,
+        admin_id: admin.id,
+        inserted_at: at,
+        updated_at: at
+      })
+    end
+
+    t0 = ~U[2030-01-01 12:00:00.000000Z]
+    [low, high] = Enum.sort([Ecto.UUID.generate(), Ecto.UUID.generate()])
+    oldest = Ecto.UUID.generate()
+    newest = Ecto.UUID.generate()
+
+    # Inserted in a scrambled order, all within one second except the oldest.
+    insert.(low, DateTime.add(t0, 500, :microsecond))
+    insert.(newest, DateTime.add(t0, 900, :microsecond))
+    insert.(oldest, t0)
+    insert.(high, DateTime.add(t0, 500, :microsecond))
+
+    assert Enum.map(Polls.list_polls(), & &1.id) == [newest, high, low, oldest]
+  end
+
+  test "lengths are counted in codepoints, not graphemes", %{admin: admin} do
+    # "e" + combining acute: one grapheme, two codepoints.
+    combining = "e\u0301"
+    over = String.duplicate(combining, 60) <> "x"
+    assert String.length(over) == 61
+    assert {:error, cs} = create(admin, %{option_labels: [over, "b"]})
+    assert "labels must be at most 120 characters" in errors_on(cs).option_labels
+
+    exact = String.duplicate(combining, 60)
+    assert {:ok, poll} = create(admin, %{option_labels: [exact, "b"]})
+    assert hd(Polls.get_poll(poll.id).options).label == exact
+
+    q_over = String.duplicate(combining, 150) <> "x"
+    assert {:error, cs} = create(admin, %{question: q_over})
+    assert "should be at most 300 character(s)" in errors_on(cs).question
+
+    q_exact = String.duplicate(combining, 150)
+    assert {:ok, poll} = create(admin, %{question: q_exact})
+    assert Polls.get_poll(poll.id).question == q_exact
+  end
+
+  test "a NUL character in a label or the question is refused and creates nothing", %{
+    admin: admin
+  } do
+    assert {:error, cs} = create(admin, %{option_labels: ["a\u0000b", "c"]})
+    assert "labels must not contain null characters" in errors_on(cs).option_labels
+    assert {:error, cs} = create(admin, %{question: "q\u0000"})
+    assert "must not contain null characters" in errors_on(cs).question
+    assert Polls.list_polls() == []
   end
 
   test "open?/2 is false at closed_at, false when closes_at <= now, true otherwise" do

@@ -22,7 +22,7 @@ defmodule OpenPollStreams.Polls.Poll do
     belongs_to :admin, Admin
     has_many :options, PollOption, preload_order: [asc: :position]
 
-    timestamps(type: :utc_datetime)
+    timestamps(type: :utc_datetime_usec)
   end
 
   @max_question 300
@@ -41,10 +41,21 @@ defmodule OpenPollStreams.Polls.Poll do
     |> cast(attrs, [:option_labels], empty_values: [])
     |> update_change(:question, &String.trim/1)
     |> validate_required([:question, :results_visibility])
-    |> validate_length(:question, max: @max_question)
+    |> validate_length(:question, max: @max_question, count: :codepoints)
+    |> validate_no_nul(:question)
     |> validate_closes_at(now)
     |> normalize_option_labels()
     |> validate_option_labels()
+  end
+
+  # Postgres cannot store NUL. Lengths are counted in codepoints because that
+  # is what the varchar columns count.
+  defp validate_no_nul(changeset, field) do
+    validate_change(changeset, field, fn _, value ->
+      if String.contains?(value, <<0>>),
+        do: [{field, "must not contain null characters"}],
+        else: []
+    end)
   end
 
   defp validate_closes_at(changeset, now) do
@@ -81,10 +92,13 @@ defmodule OpenPollStreams.Polls.Poll do
       length(labels) > 20 ->
         add_error(changeset, :option_labels, "should have at most 20 option(s)")
 
+      Enum.any?(labels, &String.contains?(&1, <<0>>)) ->
+        add_error(changeset, :option_labels, "labels must not contain null characters")
+
       Enum.any?(labels, &(&1 == "")) ->
         add_error(changeset, :option_labels, "labels can't be blank")
 
-      Enum.any?(labels, &(String.length(&1) > @max_label)) ->
+      Enum.any?(labels, &(length(String.codepoints(&1)) > @max_label)) ->
         add_error(changeset, :option_labels, "labels must be at most #{@max_label} characters")
 
       length(labels) != length(Enum.uniq_by(labels, &String.downcase/1)) ->
