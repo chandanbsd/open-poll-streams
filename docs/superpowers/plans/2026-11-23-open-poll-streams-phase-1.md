@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Versions: Elixir 1.17 or later and Erlang/OTP 25 or later; Phoenix 1.8.x and LiveView 1.2.x (the docs read were 1.8.17 and 1.2.15). Use the newest Elixir and OTP pair the official docs support and the newest PostgreSQL major version with an official container image. Record exact versions and the evidence in `deploy/dev/versions.env` and as a ruling.
-- Everything is built, run and tested in Podman containers. Nothing is installed on the host.
+- Everything is built, run and tested in Podman containers, with rootless Podman as the engine. Images are built from `Containerfile`s. Orchestration is Docker Compose files run through `podman compose` (docker-compose is the provider). The database keeps its data in a named volume. Nothing is installed on the host.
 - Follow the official Elixir, Phoenix, LiveView and Ecto documentation (standard `elixir-and-phoenix-practices.md`). Use names the generators create as generated; where a step names a generated function, read the generated code, use its real name, and record the difference as a ruling.
 - Commits use conventional prefixes, hold one kind each, and never carry an attribution line: no co-author trailer and no "generated with" line.
 - Write no descriptive documents: no README, architecture, feature, course, deployment or reference pages. Generated READMEs stay as generated. Each stack folder's own `AGENTS.md` is a thinking file and is written in Task 1.
@@ -38,8 +38,8 @@ The spec is silent on these inputs, and a person using the software could hit ea
 
 | Path | Responsibility |
 |---|---|
-| `deploy/dev/` | Podman scripts for local work: `versions.env`, `up.sh`, `mix.sh`, `check.sh` |
-| `deploy/local/` | Run the release image locally: `run.sh`, `smoke.sh` |
+| `deploy/dev/` | Local work: `compose.yaml` (database and a `mix` tool service), `versions.env`, `mix.sh` (a one-line wrapper), `check.sh` |
+| `deploy/local/` | Run the release image locally: `compose.yaml` (database, app, load test), `smoke.sh` |
 | `deploy/server/` | Quadlet units, `Caddyfile`, `backup.sh`, backup timer, `deploy.sh`, `app.env.example` |
 | `deploy/loadtest/results/` | Raw output of load test runs |
 | `.github/workflows/` | `ci.yml`, `image.yml`, `deploy.yml` |
@@ -52,25 +52,25 @@ The spec is silent on these inputs, and a person using the software could hit ea
 
 ---
 
-### Task 1: Podman dev scripts, the Phoenix project and the stack folders
+### Task 1: The dev compose file, the Phoenix project and the stack folders
 
 **Files:**
-- Create: `deploy/dev/versions.env`, `deploy/dev/up.sh`, `deploy/dev/mix.sh`, `deploy/dev/check.sh`, `app/` (generated), `app/AGENTS.md`, `deploy/AGENTS.md`
+- Create: `deploy/dev/compose.yaml`, `deploy/dev/versions.env`, `deploy/dev/mix.sh`, `deploy/dev/check.sh`, `app/` (generated), `app/AGENTS.md`, `deploy/AGENTS.md`
 - Modify: `baseline.yml`, `app/config/dev.exs`, `app/config/test.exs`
 
 **Interfaces:**
-- Produces: `deploy/dev/up.sh` (idempotent: network `ops-dev`, container `ops-dev-db`, waits until ready); `deploy/dev/mix.sh <mix args>` (runs mix in the Elixir image with `app/` mounted at `/work`, on network `ops-dev`; `MIX_DIR=.` mounts the repo root instead); `deploy/dev/check.sh` (exit 0 only if mix and the database both answer). Dev and test config read the database host from `DB_HOST` (default `localhost`); the scripts set `DB_HOST=ops-dev-db`.
+- Produces: `deploy/dev/compose.yaml` with a `db` service (the official PostgreSQL image, a healthcheck, and the named volume `db-data`, so data survives `down` and only `down -v` deletes it) and a `mix` service (profile `tools`, the Elixir image, entrypoint `mix`, `app/` mounted at `/work`, named volumes `hex-cache` and `mix-cache`, `DB_HOST=db`, started only after `db` is healthy). `deploy/dev/versions.env` supplies the image versions through `--env-file`. `deploy/dev/mix.sh <mix args>` is a one-line wrapper for `podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml run --rm mix <mix args>`. `deploy/dev/check.sh` exits 0 only if the database comes up and both mix and the database answer. Dev and test config read the database host from `DB_HOST` (default `localhost`).
 
-- [ ] **Step 1: Write the failing check** `deploy/dev/check.sh`: runs `deploy/dev/up.sh`, then `deploy/dev/mix.sh --version` and requires the output to contain `Elixir`, then `podman exec ops-dev-db psql -U postgres -tAc 'select 1'` and requires `1`; prints `ok: elixir` and `ok: db`.
-- [ ] **Step 2: Run it.** `bash deploy/dev/check.sh`. Expected: FAIL, `deploy/dev/up.sh: No such file or directory`.
+- [ ] **Step 1: Write the failing check** `deploy/dev/check.sh`: runs `podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml up -d --wait db`, then `deploy/dev/mix.sh --version` and requires the output to contain `Elixir`, then the same compose command with `exec -T db psql -U postgres -tAc 'select 1'` and requires `1`; prints `ok: elixir` and `ok: db`.
+- [ ] **Step 2: Run it.** `bash deploy/dev/check.sh`. Expected: FAIL, `deploy/dev/compose.yaml` not found.
 - [ ] **Step 3: Implement.**
-  - Pick versions: `podman search --list-tags --limit 500 docker.io/hexpm/elixir` and the official Phoenix installation guide; write `ELIXIR_VERSION`, `OTP_VERSION`, `DEBIAN_VERSION`, `POSTGRES_VERSION` into `versions.env` with a comment naming the evidence. The scripts source it and use image `docker.io/hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}`.
-  - `mix.sh` keeps Hex and Mix archives in the named volumes `ops-dev-hex` and `ops-dev-mix`.
-  - Generate: `MIX_DIR=. deploy/dev/mix.sh archive.install hex phx_new --force`, then `MIX_DIR=. deploy/dev/mix.sh phx.new app --app open_poll_streams --module OpenPollStreams --database postgres --no-mailer`, then `deploy/dev/mix.sh phx.gen.release`. If Task 2's generator fails with `--no-mailer`, regenerate without that flag, keep the local mailer adapter that sends nothing, and record a ruling.
+  - Pick versions: `podman search --list-tags --limit 500 docker.io/hexpm/elixir` and the official Phoenix installation guide; write `ELIXIR_VERSION`, `OTP_VERSION`, `DEBIAN_VERSION`, `POSTGRES_VERSION` into `versions.env` with a comment naming the evidence. The compose file reads them and uses image `docker.io/hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}` for `mix`.
+  - Write `compose.yaml` and the `mix.sh` wrapper as described under Interfaces.
+  - Generate: `mkdir app`, then `deploy/dev/mix.sh archive.install hex phx_new --force`, then `deploy/dev/mix.sh phx.new . --app open_poll_streams --module OpenPollStreams --database postgres --no-mailer` (the `mix` service mounts `app/` at `/work`, so `.` is `app/`), then `deploy/dev/mix.sh phx.gen.release`. If Task 2's generator fails with `--no-mailer`, regenerate without that flag, keep the local mailer adapter that sends nothing, and record a ruling.
   - Dev and test config read `DB_HOST`. Set `baseline.yml` to `stack_folders: [app, deploy, .github]` and drop its "empty at bootstrap" comment.
-  - Write `app/AGENTS.md` and `deploy/AGENTS.md` with the headings `Commands` and `Layout`: the commands are the `deploy/dev` scripts, and `deploy/AGENTS.md` also covers `.github/workflows/`.
-- [ ] **Step 4: Verify.** `bash deploy/dev/check.sh` prints `ok: elixir` and `ok: db`. `deploy/dev/mix.sh test` passes (the generated tests).
-- [ ] **Step 5: Commit** in three commits: `chore(dev): add Podman scripts for local work` (deploy/dev), `chore(app): generate the Phoenix project and release files and list the stack folders` (app, baseline.yml, config edits), `docs: add AGENTS.md for the app and deploy folders` (the two AGENTS.md files).
+  - Write `app/AGENTS.md` and `deploy/AGENTS.md` with the headings `Commands` and `Layout`: the commands are the `podman compose` commands and the `deploy/dev` scripts, and `deploy/AGENTS.md` also covers `.github/workflows/`.
+- [ ] **Step 4: Verify.** `bash deploy/dev/check.sh` prints `ok: elixir` and `ok: db`. `deploy/dev/mix.sh test` passes (the generated tests). Then prove the volume: create a table with `exec -T db psql`, run `down`, run `up -d --wait db`, and find the table still there.
+- [ ] **Step 5: Commit** in three commits: `chore(dev): add the dev compose file for local work` (deploy/dev), `chore(app): generate the Phoenix project and release files and list the stack folders` (app, baseline.yml, config edits), `docs: add AGENTS.md for the app and deploy folders` (the two AGENTS.md files).
 
 ### Task 2: Admin sign-in with a password, with no sign-up
 
@@ -401,17 +401,17 @@ test "there is no edit route for a poll"          # get /admin/polls/:id/edit ->
 ### Task 13: The release image and a local run
 
 **Files:**
-- Create: `app/Dockerfile` (generated), `deploy/local/run.sh`, `deploy/local/smoke.sh`
+- Create: `app/Containerfile` (the generated Dockerfile, renamed), `deploy/local/compose.yaml`, `deploy/local/smoke.sh`
 - Modify: `app/lib/open_poll_streams_web/endpoint.ex`, `app/config/runtime.exs`
 
 **Interfaces:**
-- Produces: image `open-poll-streams:local`; `deploy/local/run.sh` starts the image as `ops-dev-app` on network `ops-dev` with `--ulimit nofile=65536:65536`, publishes `127.0.0.1:4000`, gets `DATABASE_URL`, a fresh `SECRET_KEY_BASE` and `PHX_HOST=localhost` from the environment at run time, and runs `bin/migrate` before `bin/server`; `deploy/local/smoke.sh` exits 0 only if every check passes.
+- Produces: image `open-poll-streams:local`, built from `app/Containerfile`. `deploy/local/compose.yaml` with a `db` service (named volume `local-db-data`), an `app` service (builds the image, `nofile` limit 65536, publishes `127.0.0.1:4000`, takes `DATABASE_URL`, `PHX_HOST=localhost` and `SECRET_KEY_BASE` from the environment at run time, with `SECRET_KEY_BASE` required and never written to a file, and runs `bin/migrate` before `bin/server`) and a `loadtest` service (profile `loadtest`, the Elixir image, entrypoint `mix`, `app/` mounted, `MIX_ENV=dev`, started after `app`). `deploy/local/smoke.sh` exits 0 only if every check passes.
 
 - [ ] **Step 1: Write the failing check** `deploy/local/smoke.sh`: `curl -fsS localhost:4000/health` returns `ok`; `/` returns 200; `/admin` returns a 302 to the sign-in page; a sign-in `POST` with the one-time password printed by `bin/create_admins` (`ADMIN_EMAILS=smoke@example.com`) returns a 302 to `/admin`.
 - [ ] **Step 2: Run** `bash deploy/local/smoke.sh`. Expected: FAIL, connection refused.
-- [ ] **Step 3: Implement.** `MIX_DIR=app deploy/dev/mix.sh phx.gen.release --docker` and keep the generated Dockerfile; build with `podman build -t open-poll-streams:local app/`. Behind the proxy the client address comes from `Plug.RewriteOn` for `x_forwarded_for`, `x_forwarded_proto` and `x_forwarded_host`, following the official Plug docs; the app container is never published to the network except to the web server container, so the header can be trusted. Write `run.sh`.
-- [ ] **Step 4: Verify.** `bash deploy/local/run.sh && bash deploy/local/smoke.sh`. Expected: exit 0.
-- [ ] **Step 5: Commit:** `build(app): add the release Dockerfile and the local Podman run` (generated Dockerfile in its own commit first).
+- [ ] **Step 3: Implement.** `deploy/dev/mix.sh phx.gen.release --docker`, then `git mv app/Dockerfile app/Containerfile` with the content unchanged (record a ruling, since the spec names the generated Dockerfile); `podman compose` builds it. Behind the proxy the client address comes from `Plug.RewriteOn` for `x_forwarded_for`, `x_forwarded_proto` and `x_forwarded_host`, following the official Plug docs; the app container is never published to the network except to the web server container, so the header can be trusted. Write `compose.yaml`; `smoke.sh` exports `SECRET_KEY_BASE="$(openssl rand -base64 48)"`, runs `podman compose -f deploy/local/compose.yaml up -d --build`, waits for `/health`, runs the checks, and ends with `down`, which keeps the volume.
+- [ ] **Step 4: Verify.** `bash deploy/local/smoke.sh`. Expected: exit 0. Then bring the stack up with `podman compose -f deploy/local/compose.yaml up -d` (with `SECRET_KEY_BASE` exported) and run `exec app sh -c 'ulimit -n'`, which should print 65536. Rootless Podman may cap it lower, and if it does, report the number actually in force.
+- [ ] **Step 5: Commit:** `build(app): add the release Containerfile and the local compose file` (the generated Dockerfile in its own commit first, then the rename and the compose file).
 
 ### Task 14: Server files: Quadlet units, web server, backups and deploy script
 
@@ -421,9 +421,9 @@ test "there is no edit route for a poll"          # get /admin/polls/:id/edit ->
 **Interfaces:**
 - Produces: `deploy/server/deploy.sh <image_tag>` (pulls `ghcr.io/chandanbsd/open-poll-streams:<image_tag>`, writes the tag into the app's env file, runs `bin/migrate` in a one-off container, restarts the app unit, calls `/health`, exits non-zero if it fails; rolling back means running it with an earlier tag); `deploy/server/backup.sh` (`pg_dump` to a gzip file in `BACKUP_DIR`, then runs `BACKUP_COPY_COMMAND`, and fails loudly if that variable is unset); `app.env.example` lists `DATABASE_URL`, `SECRET_KEY_BASE`, `PHX_HOST`, `ADMIN_EMAILS`, `SITE_ADDRESS` with no real values. The app and database containers sit on the private network and only the web container publishes ports 80 and 443. The app unit sets a raised open-file limit.
 
-- [ ] **Step 1: Write the failing check** `deploy/server/test-backup.sh`: starts the dev database, creates a table with one row, runs `BACKUP_COPY_COMMAND=true bash deploy/server/backup.sh`, restores the dump into a scratch database, and requires the row back; also runs `bash -n` on every script.
+- [ ] **Step 1: Write the failing check** `deploy/server/test-backup.sh`: starts the dev database with `podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml up -d --wait db`, creates a table with one row through `exec -T db psql`, runs `BACKUP_COPY_COMMAND=true bash deploy/server/backup.sh`, restores the dump into a scratch database, and requires the row back; also runs `bash -n` on every script.
 - [ ] **Step 2: Run** `bash deploy/server/test-backup.sh`. Expected: FAIL, `backup.sh` is missing.
-- [ ] **Step 3: Implement** the files. Do not set `AutoUpdate` on any unit: `deploy.sh` is the only way an image changes. Caddy takes its domain from `SITE_ADDRESS`, and its access logs roll over and keep at most 7 days.
+- [ ] **Step 3: Implement** the files. `backup.sh` runs `pg_dump` inside the container named by `DB_CONTAINER`, which defaults to the database unit's container; the test passes the compose database container's name. Do not set `AutoUpdate` on any unit: `deploy.sh` is the only way an image changes. Caddy takes its domain from `SITE_ADDRESS`, and its access logs roll over and keep at most 7 days.
 - [ ] **Step 4: Verify.** `bash deploy/server/test-backup.sh` passes. Validate the Quadlet files with the generator's dry-run inside the Podman machine (`podman machine ssh`, find the generator with `find / -name 'podman-system-generator' 2>/dev/null`); if it is not there, say the units are unverified until the server exists.
 - [ ] **Step 5: Commit:** `build(deploy): add the Quadlet units, web server config, backups and deploy script`.
 
@@ -433,7 +433,7 @@ test "there is no edit route for a poll"          # get /admin/polls/:id/edit ->
 - Create: `.github/workflows/ci.yml`, `.github/workflows/image.yml`, `.github/workflows/deploy.yml`
 
 **Interfaces:**
-- Produces: `ci.yml` (on `pull_request` and `workflow_dispatch`, on `ubuntu-24.04`): runs `deploy/dev/up.sh` and then `deploy/dev/mix.sh` for `format --check-formatted`, `compile --warnings-as-errors`, `test` and `hex.audit`, so CI and local work use the same scripts. `image.yml` (on `push` to `main` and `workflow_dispatch`): builds with `podman build`, logs in to `ghcr.io` with `GITHUB_TOKEN` (`permissions: packages: write`), and pushes `ghcr.io/chandanbsd/open-poll-streams:<git sha>` and `:main`. `deploy.yml` (`workflow_dispatch`, input `image_tag`, `environment: production`): connects over SSH with the environment secrets `DEPLOY_HOST`, `DEPLOY_USER` and `DEPLOY_SSH_KEY` and runs `deploy.sh <image_tag>`.
+- Produces: `ci.yml` (on `pull_request` and `workflow_dispatch`, on `ubuntu-24.04`): first runs `podman compose version` (failing clearly if there is no provider), then `podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml up -d --wait db`, then `deploy/dev/mix.sh` for `format --check-formatted`, `compile --warnings-as-errors`, `test` and `hex.audit`, so CI and local work use the same compose file. GitHub's runner lists Docker Compose 2.38.2 and no `podman-compose`. If `podman compose` cannot use the runner's Docker Compose, stop and bring the choice back to the Software Engineer instead of switching provider. `image.yml` (on `push` to `main` and `workflow_dispatch`): builds with `podman build -f app/Containerfile`, logs in to `ghcr.io` with `GITHUB_TOKEN` (`permissions: packages: write`), and pushes `ghcr.io/chandanbsd/open-poll-streams:<git sha>` and `:main`. `deploy.yml` (`workflow_dispatch`, input `image_tag`, `environment: production`): connects over SSH with the environment secrets `DEPLOY_HOST`, `DEPLOY_USER` and `DEPLOY_SSH_KEY` and runs `deploy.sh <image_tag>`.
 
 - [ ] **Step 1: Write the failing check:** `podman run --rm -v "$PWD":/repo -w /repo docker.io/rhysd/actionlint:latest` over `.github/workflows`. Expected now: FAIL, no workflow files.
 - [ ] **Step 2: Run it** and confirm that failure.
@@ -448,12 +448,12 @@ test "there is no edit route for a poll"          # get /admin/polls/:id/edit ->
 - Modify: `app/mix.exs` (a `mint_web_socket` dependency with `only: [:dev, :test]`)
 
 **Interfaces:**
-- Produces: `mix poll.loadtest --url URL --poll ID --viewers N --answers-per-second R --duration SECONDS` prints connected viewers, join failures, update lag percentiles, and captures `podman stats --no-stream` for the app container. `LoadTest.Guard.local?(url :: String.t()) :: boolean` is true only for `localhost`, `127.0.0.1` and `ops-dev-app`; the task refuses any other host unless the environment variable `LOADTEST_ALLOW_HOSTED` equals `yes-the-software-engineer-said-go`. `LoadTest.Viewer.join_params(html :: String.t()) :: {:ok, %{session: String.t(), static: String.t(), id: String.t(), csrf: String.t()}} | :error`. `LoadTest.Report.percentiles(values :: [number], ps :: [number]) :: %{number => number}`.
+- Produces: `mix poll.loadtest --url URL --poll ID --viewers N --answers-per-second R --duration SECONDS` prints connected viewers, join failures, update lag percentiles, and captures `podman stats --no-stream` for the app container. `LoadTest.Guard.local?(url :: String.t()) :: boolean` is true only for `localhost`, `127.0.0.1` and `app` (the compose service name); the task refuses any other host unless the environment variable `LOADTEST_ALLOW_HOSTED` equals `yes-the-software-engineer-said-go`. `LoadTest.Viewer.join_params(html :: String.t()) :: {:ok, %{session: String.t(), static: String.t(), id: String.t(), csrf: String.t()}} | :error`. `LoadTest.Report.percentiles(values :: [number], ps :: [number]) :: %{number => number}`.
 
 - [ ] **Step 1: Write the failing tests:**
 
 ```elixir
-test "Guard.local? accepts localhost, 127.0.0.1 and ops-dev-app and refuses https://example.com"
+test "Guard.local? accepts localhost, 127.0.0.1 and app and refuses https://example.com"
 test "the task refuses a hosted URL without the go variable"
 test "Report.percentiles([1,2,3,4,5,6,7,8,9,10], [50,95,99]) == %{50 => 5, 95 => 10, 99 => 10}"
 test "Viewer.join_params reads the session, static, id and csrf values from a real voter page"  # page from ConnCase get
@@ -461,7 +461,7 @@ test "Viewer.join_params reads the session, static, id and csrf values from a re
 
 - [ ] **Step 2: Run** the new files. Expected: FAIL, modules undefined.
 - [ ] **Step 3: Implement** the modules. A viewer fetches the voter page, parses `join_params/1`, opens the LiveView websocket with `Mint.WebSocket` using the join message the LiveView JS client sends (read the LiveView JS client source in `deps/phoenix_live_view/assets` for the exact frame), and records when each totals update arrives. The answer generator posts to `/p/:id/answer` at the given rate. Lag is measured as the time from the generator's Nth answer until a sampled viewer first shows total of at least N.
-- [ ] **Step 4: Verify.** Run the unit tests. Then against `deploy/local/run.sh`: 10 viewers, then 1,000, then 10,000, saving each run's output in `deploy/loadtest/results/`. Check the Podman machine's memory before the 10,000 run, and stop and ask the Software Engineer before changing it (`podman machine set --memory`). The result is reported and is not a release gate; say that the generator and the app share one machine.
+- [ ] **Step 4: Verify.** Run the unit tests. Then against the stack in `deploy/local/compose.yaml`, through its `loadtest` service with `--url http://app:4000`: 10 viewers, then 1,000, then 10,000, saving each run's output in `deploy/loadtest/results/`. Check the Podman machine's memory before the 10,000 run, and stop and ask the Software Engineer before changing it (`podman machine set --memory`). The result is reported and is not a release gate; say that the generator and the app share one machine.
 - [ ] **Step 5: Commit:** `test(loadtest): add the local load test with a guard against hosted targets`, and the raw outputs as `chore(loadtest): add the first local results`.
 
 ### Task 17: The acceptance sweep
