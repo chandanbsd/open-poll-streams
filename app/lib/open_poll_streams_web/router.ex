@@ -68,6 +68,10 @@ defmodule OpenPollStreamsWeb.Router do
     live_session :require_authenticated_admin,
       on_mount: [{OpenPollStreamsWeb.AdminAuth, :require_authenticated}] do
       live "/admins/settings", AdminLive.Settings, :edit
+
+      live "/admin", Admin.PollLive.Index, :index
+      live "/admin/polls/new", Admin.PollLive.New, :new
+      live "/admin/polls/:id", Admin.PollLive.Show, :show
     end
 
     post "/admins/update-password", AdminSessionController, :update_password
