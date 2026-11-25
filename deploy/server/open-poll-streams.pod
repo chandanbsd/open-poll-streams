@@ -37,5 +37,8 @@ PublishPort=443:443
 
 [Service]
 # The generated pod service defaults to Restart=on-failure, which does not restart it when all
-# its containers have stopped cleanly.
+# its containers have stopped cleanly. Measured (Podman 6.1.4): with Restart=always, stopping all
+# three container units, one by one or at once, makes the pod exit and this unit start the pod and
+# the three containers again within a second. To stop the server, stop THIS unit; it stays
+# stopped. The commands are in the header of deploy.sh.
 Restart=always

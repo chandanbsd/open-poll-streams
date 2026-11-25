@@ -68,6 +68,41 @@
 #     (poll), DEPLOY_SSH_KEY (the private half of the CI deploy key) and DEPLOY_HOST_KEY (one
 #     known_hosts line, from ssh-keyscan -t ed25519 <host>, checked by another route).
 #
+# Stopping and starting the server. Everything here was measured in a rootless run of the three
+# units as committed (Podman 6.1.4, in the Podman machine; the pod published test ports instead of
+# 80 and 443). Run as the service user, over ssh, like the steps above. Not measured: a reboot.
+#
+#   Stop everything:       systemctl --user stop open-poll-streams-pod.service
+#       Web, app and db stop in that order, then the pod, and they stay stopped (nothing came back
+#       in 60 s). The site is down until you start it again.
+#   Start everything:      systemctl --user start open-poll-streams-pod.service
+#       Starts db, app, web in that order; /health answered ok about a second later. Starting any
+#       one of the three container units does the same, because each one starts the pod and the
+#       pod wants all three. When some are running already, only the stopped ones are started.
+#   Restart only the app:  systemctl --user restart open-poll-streams-app.service
+#       This is what deploy.sh does. The pod, db and web were not touched (same start times
+#       before and after); /health answered 502 for about a second while the app was down.
+#
+#   NEVER stop the three container units to stop the server, not one by one and not in one
+#   command: when the last container exits the pod exits with it, and the pod unit's
+#   Restart=always starts the pod and all three containers again within a second (measured
+#   twice). Stop the pod unit. Stopping a single container unit is safe and nothing restarts it
+#   by itself (watched for 30 s): web alone takes the site down, app alone leaves Caddy
+#   answering 502, and db alone stops the app too (the app unit Requires= it) and Caddy answers 502.
+#
+# Restoring the database from a backup. This REPLACES the production data: everything written after
+# the dump was made is lost, so use it only when what is in the database is worse. Copy the dump
+# back to the server first if you only have the off-server copy, then:
+#
+#   restore.sh ~/.local/share/open-poll-streams/backups/open-poll-streams-<time>.sql.gz
+#
+# It asks you to type the database name (or pass --yes as the second argument). It tries the dump
+# in a scratch database first, stops the app unit, takes a safety dump of the CURRENT database with
+# backup.sh and prints its path, swaps the databases, starts the app unit and waits for its health
+# check. If it fails after the app was stopped it leaves the app stopped and prints the exact
+# command that puts the safety dump back. The header of restore.sh has the details. With a small
+# test database the whole run took about 3 s and the site answered 502 for about a second.
+#
 # Exit status: 0 deployed and healthy; 1 failed (the message says where); 2 wrong usage.
 set -euo pipefail
 
