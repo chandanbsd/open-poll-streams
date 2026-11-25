@@ -54,7 +54,8 @@ custom classes must fully style the input
   - A `live_session :current_admin` scope - for routes that need the current admin but don't require authentication, similar to `:fetch_current_scope_for_admin`
   - A `live_session :require_authenticated_admin` scope - for routes that require authentication, similar to the plug with the same name
   - In both cases, a `@current_scope` is assigned to the Plug connection and LiveView socket
-  - A plug `redirect_if_admin_is_authenticated` that redirects to a default path in case the admin is authenticated - useful for a registration page that should only be shown to unauthenticated admins
+  - This app has no sign-up, no email and no confirm routes: administrators are seeded, sign in with a password at `/admins/log-in` and change it at `/admins/settings`. There is no `redirect_if_admin_is_authenticated` plug and no registration, email-confirmation or magic-link route
+  - Voter routes (`live "/p/:id"` and `post "/p/:id/answer"`) sit OUTSIDE every `live_session`, in a scope that pipes through `[:browser, :voter]`. The `:voter` pipeline only sets the `voter_page` assign, which keeps the admin navigation out of the root layout, and their templates use `<Layouts.voter>`, never `<Layouts.app>`. Voters are never signed in and the voter routes never read `current_scope`
 - **Always let the user know in which router scopes, `live_session`, and pipeline you are placing the route, AND SAY WHY**
 - `phx.gen.auth` assigns the `current_scope` assign - it **does not assign a `current_admin` assign**
 - Always pass the assign `current_scope` to context modules as first argument. When performing queries, use `current_scope.admin` to filter the query results
@@ -73,7 +74,6 @@ LiveViews that require login should **always be placed inside the __existing__ `
         on_mount: [{OpenPollStreamsWeb.AdminAuth, :require_authenticated}] do
         # phx.gen.auth generated routes
         live "/admins/settings", AdminLive.Settings, :edit
-        live "/admins/settings/confirm-email/:token", AdminLive.Settings, :confirm_email
         # our own routes that require logged in admin
         live "/", MyLiveThatRequiresAuth, :index
       end
