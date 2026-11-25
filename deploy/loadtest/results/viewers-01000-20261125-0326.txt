@@ -1,0 +1,169 @@
+# load test 2026-11-25 03:27:39 -0500  commit 848212c
+# 1000 viewers, 20 answers/s, 60s, extra options: 
+# poll 1fdf9d66-9c72-488e-8324-7b1963640664, mix poll.loadtest exit status 0
+
+## the task's output
+ Container open-poll-streams-local-db-1 Running 
+ Container open-poll-streams-local-app-1 Running 
+ Container open-poll-streams-local-db-1 Waiting 
+ Container open-poll-streams-local-db-1 Healthy 
+ Container open-poll-streams-local-loadtest-run Creating 
+ Container open-poll-streams-local-loadtest-run Created 
+== load test
+target: http://app:4000 as host localhost (X-Forwarded-Proto https)
+poll: 1fdf9d66-9c72-488e-8324-7b1963640664
+viewers: 1000 (20 sampled), ramp 100/s
+answers: 20.0/s for 60s, then 3s to settle
+open_poll_streams application running in this process: false
+open files allowed (ulimit -n): 65536, Erlang port limit: 65536
+
+viewers joined: 1000, failed: 0
+answering with 1 of 1 worker(s)
+answers done, settling 3s
+
+viewers requested: 1000
+connected: 1000
+join failures: 0
+dropped after joining: 0
+answers posted ok: 1201
+answers failed (not 2xx/3xx): 0
+sampled viewers: 20
+update lag ms, saved answer to first sampled total at least N: p50 530, p95 993, p99 1023
+answers no sampled viewer ever showed: 0
+max totals updates one viewer got in any one second: 1
+gaps between one viewer's consecutive updates ms: min 985, max 1055; shorter than 500 ms: 0 of 59000
+heartbeats sent: 2000, acknowledged by the server: 2000
+totals updates per viewer: min 60, median 60, max 60
+final total shown by sampled viewers:
+  1201 (20 viewers)
+answer workers: 1, achieved 20.0 answers/s (asked for 20.0/s)
+note: viewers, answers and the app share one machine, so these numbers are a floor on trouble, not a release gate
+
+## stored answers in the database after the run: 1201
+## answers the generator counted as posted ok: 1201
+## stored count vs posted ok: MATCH
+## stored count vs the totals the sampled viewers ended on (1201): MATCH
+
+## machine memory (free -m) before the run
+               total        used        free      shared  buff/cache   available
+Mem:            1941         938         278         201        1014        1003
+Swap:              0           0           0
+
+## podman stats and machine memory every 4 s during the run
+--- 03:26:24
+open-poll-streams-dev-db-1 mem 165.3MB / 2.036GB (8.12%) cpu 0.72%
+open-poll-streams-local-db-1 mem 46.25MB / 2.036GB (2.27%) cpu 3.52%
+open-poll-streams-local-app-1 mem 152.3MB / 2.036GB (7.48%) cpu 78.12%
+Mem:            1941        1012         204         204        1017         929
+--- 03:26:28
+open-poll-streams-dev-db-1 mem 165.3MB / 2.036GB (8.12%) cpu 0.72%
+open-poll-streams-local-db-1 mem 46.92MB / 2.036GB (2.30%) cpu 1.75%
+open-poll-streams-local-app-1 mem 212.3MB / 2.036GB (10.43%) cpu 45.94%
+open-poll-streams-local-loadtest-run mem 99.75MB / 943.7MB (10.57%) cpu 24.26%
+Mem:            1941        1144          71         213        1027         797
+--- 03:26:33
+open-poll-streams-dev-db-1 mem 165.3MB / 2.036GB (8.12%) cpu 0.72%
+open-poll-streams-local-db-1 mem 46.93MB / 2.036GB (2.30%) cpu 1.44%
+open-poll-streams-local-app-1 mem 272.7MB / 2.036GB (13.39%) cpu 39.91%
+open-poll-streams-local-loadtest-run mem 133.7MB / 943.7MB (14.17%) cpu 18.94%
+Mem:            1941        1168          89         213         985         773
+--- 03:26:37
+open-poll-streams-dev-db-1 mem 165.3MB / 2.036GB (8.12%) cpu 0.72%
+open-poll-streams-local-db-1 mem 51.72MB / 2.036GB (2.54%) cpu 1.56%
+open-poll-streams-local-app-1 mem 358.9MB / 2.036GB (17.63%) cpu 35.28%
+open-poll-streams-local-loadtest-run mem 162.1MB / 943.7MB (17.17%) cpu 16.04%
+Mem:            1941        1267          67         214         909         674
+--- 03:26:41
+open-poll-streams-dev-db-1 mem 165.3MB / 2.036GB (8.12%) cpu 0.72%
+open-poll-streams-local-db-1 mem 52.45MB / 2.036GB (2.58%) cpu 1.75%
+open-poll-streams-local-app-1 mem 373.7MB / 2.036GB (18.35%) cpu 30.46%
+open-poll-streams-local-loadtest-run mem 179MB / 943.7MB (18.97%) cpu 13.31%
+Mem:            1941        1342          97         214         804         599
+--- 03:26:46
+open-poll-streams-dev-db-1 mem 163.5MB / 2.036GB (8.03%) cpu 0.72%
+open-poll-streams-local-db-1 mem 53.19MB / 2.036GB (2.61%) cpu 1.83%
+open-poll-streams-local-app-1 mem 383.8MB / 2.036GB (18.85%) cpu 27.13%
+open-poll-streams-local-loadtest-run mem 194.7MB / 943.7MB (20.63%) cpu 11.57%
+Mem:            1941        1344          96         214         803         596
+--- 03:26:50
+open-poll-streams-dev-db-1 mem 163.5MB / 2.036GB (8.03%) cpu 0.72%
+open-poll-streams-local-db-1 mem 53.02MB / 2.036GB (2.60%) cpu 1.84%
+open-poll-streams-local-app-1 mem 394.5MB / 2.036GB (19.37%) cpu 24.96%
+open-poll-streams-local-loadtest-run mem 206.2MB / 943.7MB (21.85%) cpu 10.48%
+Mem:            1941        1414          45         214         784         527
+--- 03:26:54
+open-poll-streams-dev-db-1 mem 164MB / 2.036GB (8.05%) cpu 0.72%
+open-poll-streams-local-db-1 mem 53.15MB / 2.036GB (2.61%) cpu 1.91%
+open-poll-streams-local-app-1 mem 402MB / 2.036GB (19.74%) cpu 23.47%
+open-poll-streams-local-loadtest-run mem 215MB / 943.7MB (22.78%) cpu 9.80%
+Mem:            1941        1375          99         214         770         566
+--- 03:26:59
+open-poll-streams-dev-db-1 mem 167.2MB / 2.036GB (8.21%) cpu 0.72%
+open-poll-streams-local-db-1 mem 52.96MB / 2.036GB (2.60%) cpu 1.94%
+open-poll-streams-local-app-1 mem 403MB / 2.036GB (19.79%) cpu 22.51%
+open-poll-streams-local-loadtest-run mem 207.3MB / 943.7MB (21.97%) cpu 9.62%
+Mem:            1941        1371         112         215         760         570
+--- 03:27:03
+open-poll-streams-dev-db-1 mem 167.2MB / 2.036GB (8.21%) cpu 0.72%
+open-poll-streams-local-db-1 mem 53.49MB / 2.036GB (2.63%) cpu 1.97%
+open-poll-streams-local-app-1 mem 404.7MB / 2.036GB (19.87%) cpu 21.69%
+open-poll-streams-local-loadtest-run mem 210.6MB / 943.7MB (22.31%) cpu 9.46%
+Mem:            1941        1374         108         215         761         566
+--- 03:27:07
+open-poll-streams-dev-db-1 mem 167.2MB / 2.036GB (8.21%) cpu 0.72%
+open-poll-streams-local-db-1 mem 53.92MB / 2.036GB (2.65%) cpu 1.95%
+open-poll-streams-local-app-1 mem 408.8MB / 2.036GB (20.08%) cpu 20.93%
+open-poll-streams-local-loadtest-run mem 219.7MB / 943.7MB (23.28%) cpu 9.12%
+Mem:            1941        1437          67         215         741         504
+--- 03:27:12
+open-poll-streams-dev-db-1 mem 169.8MB / 2.036GB (8.34%) cpu 0.72%
+open-poll-streams-local-db-1 mem 54MB / 2.036GB (2.65%) cpu 1.98%
+open-poll-streams-local-app-1 mem 415MB / 2.036GB (20.38%) cpu 20.29%
+open-poll-streams-local-loadtest-run mem 228.7MB / 943.7MB (24.23%) cpu 8.74%
+Mem:            1941        1409          96         215         739         532
+--- 03:27:16
+open-poll-streams-dev-db-1 mem 169.9MB / 2.036GB (8.35%) cpu 0.72%
+open-poll-streams-local-db-1 mem 53.79MB / 2.036GB (2.64%) cpu 1.96%
+open-poll-streams-local-app-1 mem 414.8MB / 2.036GB (20.37%) cpu 19.70%
+open-poll-streams-local-loadtest-run mem 224.8MB / 943.7MB (23.82%) cpu 8.47%
+Mem:            1941        1454          61         215         729         487
+--- 03:27:20
+open-poll-streams-dev-db-1 mem 170.3MB / 2.036GB (8.37%) cpu 0.72%
+open-poll-streams-local-db-1 mem 53.81MB / 2.036GB (2.64%) cpu 1.98%
+open-poll-streams-local-app-1 mem 416.7MB / 2.036GB (20.46%) cpu 19.25%
+open-poll-streams-local-loadtest-run mem 225.2MB / 943.7MB (23.87%) cpu 8.22%
+Mem:            1941        1401         121         215         723         540
+--- 03:27:25
+open-poll-streams-dev-db-1 mem 170.3MB / 2.036GB (8.37%) cpu 0.72%
+open-poll-streams-local-db-1 mem 54.71MB / 2.036GB (2.69%) cpu 2.02%
+open-poll-streams-local-app-1 mem 417.7MB / 2.036GB (20.51%) cpu 18.89%
+open-poll-streams-local-loadtest-run mem 228MB / 943.7MB (24.16%) cpu 8.04%
+Mem:            1941        1420         100         216         725         521
+--- 03:27:29
+open-poll-streams-dev-db-1 mem 170.3MB / 2.036GB (8.37%) cpu 0.72%
+open-poll-streams-local-db-1 mem 54.75MB / 2.036GB (2.69%) cpu 2.01%
+open-poll-streams-local-app-1 mem 418MB / 2.036GB (20.53%) cpu 18.74%
+open-poll-streams-local-loadtest-run mem 231.4MB / 943.7MB (24.52%) cpu 8.02%
+Mem:            1941        1422          99         216         725         519
+--- 03:27:33
+open-poll-streams-dev-db-1 mem 170.3MB / 2.036GB (8.37%) cpu 0.72%
+open-poll-streams-local-db-1 mem 54.76MB / 2.036GB (2.69%) cpu 1.99%
+open-poll-streams-local-app-1 mem 420.7MB / 2.036GB (20.66%) cpu 18.58%
+open-poll-streams-local-loadtest-run mem 217.7MB / 943.7MB (23.07%) cpu 8.04%
+Mem:            1941        1463          65         216         717         478
+--- 03:27:38
+open-poll-streams-dev-db-1 mem 170.3MB / 2.036GB (8.37%) cpu 0.72%
+open-poll-streams-local-db-1 mem 54.76MB / 2.036GB (2.69%) cpu 1.97%
+open-poll-streams-local-app-1 mem 420.3MB / 2.036GB (20.64%) cpu 17.98%
+open-poll-streams-local-loadtest-run mem 209.1MB / 943.7MB (22.16%) cpu 7.79%
+Mem:            1941        1396         128         216         721         545
+
+## machine memory after the run
+               total        used        free      shared  buff/cache   available
+Mem:            1941        1188         334         204         711         753
+Swap:              0           0           0
+
+## podman stats after the run, before teardown
+open-poll-streams-dev-db-1 mem 170.3MB / 2.036GB (8.37%) cpu 0.72%
+open-poll-streams-local-db-1 mem 54.76MB / 2.036GB (2.69%) cpu 1.95%
+open-poll-streams-local-app-1 mem 415.5MB / 2.036GB (20.41%) cpu 17.95%
