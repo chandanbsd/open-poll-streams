@@ -6,7 +6,7 @@
 # The image is localhost/open-poll-streams:deployed. A Quadlet Image= value cannot use a
 # variable, so deploy.sh pulls ghcr.io/chandanbsd/open-poll-streams:<tag>, retags it as
 # :deployed and restarts this unit. No AutoUpdate: deploy.sh is the only way an image changes.
-# Rolling back is running deploy.sh with an earlier tag.
+# Rolling back is running deploy.sh with an earlier tag; it never reverts the schema.
 [Unit]
 Description=open-poll-streams app
 Requires=open-poll-streams-db.service

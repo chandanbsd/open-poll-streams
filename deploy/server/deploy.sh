@@ -8,26 +8,40 @@
 # changes. Rolling back is running it again with an earlier tag: the tag that ran before this
 # one is in ~/.local/state/open-poll-streams/previous-tag (the running one is in deployed-tag),
 # and a failed deploy prints it. It never rolls back by itself, and never prints a secret.
+# deploy.sh never reverts the schema: a migration must keep the previous release working
+# (expand, then contract in a later release) or a rollback is unsafe.
 #
 # Optional environment: IMAGE_REPOSITORY (default ghcr.io/chandanbsd/open-poll-streams),
 # HEALTH_TIMEOUT (seconds to wait for /health, default 90).
 #
 # What the Software Engineer provides before the first deploy: the Vultr server, a domain name
 # with its DNS record pointing at the server, a place for the backups (the copy command), the
-# list of admin emails, and read access to the image on ghcr.io.
+# list of admin emails, read access to the image on ghcr.io, and two ssh key pairs: their own
+# (to log in as the service user) and a dedicated passphrase-less one for CI (ssh-keygen -t
+# ed25519 -N '' -f ci-deploy; its private half is the DEPLOY_SSH_KEY secret below).
 #
-# One-time handover steps (the units run rootless, as the user "poll", with lingering). Steps 2
+# One-time handover steps (the units run rootless, as the user "poll", with lingering). Steps 3
 # to 5 are run from a copy of deploy/server/ on the server (a git checkout, or scp).
 #
 #  As root on the server (Podman 5 or newer with its rootless networking helper, passt; systemd;
 #  ports 80/tcp and 443/tcp open in the firewall; there is no HTTP/3, so 443/udp stays closed):
 #   1. useradd --create-home --shell /bin/bash poll && loginctl enable-linger poll
-#   2. install -m 644 99-open-poll-streams.conf /etc/sysctl.d/ && sysctl --system
+#      grep '^poll:' /etc/subuid /etc/subgid   (rootless Podman needs a line in each file; if one
+#      is missing: usermod --add-subuids 100000-165535 --add-subgids 100000-165535 poll, with a
+#      range that no other line of those files overlaps)
+#   2. the service user's ssh keys: your own public key, to log in, and the CI deploy key's
+#      public half (ci-deploy.pub), which deploy.yml's DEPLOY_SSH_KEY secret matches:
+#        install -d -m 700 -o poll -g poll ~poll/.ssh
+#        cat your-key.pub ci-deploy.pub > authorized_keys.new
+#        install -m 600 -o poll -g poll authorized_keys.new ~poll/.ssh/authorized_keys
+#        rm authorized_keys.new
+#   3. install -m 644 99-open-poll-streams.conf /etc/sysctl.d/ && sysctl --system
 #
-#  As poll (log in over ssh as poll; su does not give systemctl --user a session):
-#   3. mkdir -p ~/.config/containers/systemd ~/.config/systemd/user ~/.config/open-poll-streams \
+#  As poll (log in with ssh as poll, with your key from step 2; su does not give systemctl --user
+#  a session):
+#   4. mkdir -p ~/.config/containers/systemd ~/.config/systemd/user ~/.config/open-poll-streams \
 #        ~/.local/bin ~/.local/state/open-poll-streams
-#   4. cp open-poll-streams.pod open-poll-streams*.volume open-poll-streams*.container \
+#      cp open-poll-streams.pod open-poll-streams*.volume open-poll-streams*.container \
 #        ~/.config/containers/systemd/
 #      cp Caddyfile ~/.config/open-poll-streams/
 #      cp pg-backup.service pg-backup.timer ~/.config/systemd/user/
@@ -39,11 +53,20 @@
 #      container reads only its own file, so Caddy never gets the secret key or the password.
 #   6. podman login ghcr.io          (only if the image is private; a token that can read packages)
 #   7. systemctl --user daemon-reload && systemctl --user enable --now pg-backup.timer
-#   8. ~/.local/bin/deploy.sh <tag>  (starts the database, migrates, starts the app)
-#   9. systemctl --user start open-poll-streams-web.service
+#   8. ~/.local/bin/deploy.sh <tag>  (starts the database unit, which starts the pod and through
+#      it the app and web units, then migrates and restarts the app on the image of <tag>)
+#   9. systemctl --user status open-poll-streams-web   (already started by step 8: it is active)
 #  10. podman exec open-poll-streams-app bin/create_admins   (prints each new admin's one-time
 #      password once; hand them over, they change it on the settings page)
 #  11. curl -fsS https://<domain>/health prints ok.
+#
+#  On GitHub, for .github/workflows/deploy.yml (Settings > Environments > production):
+#   - Required reviewers, and Deployment branches limited to main. image.yml run by hand pushes
+#     an image built from any branch, and a branch could change deploy.yml itself: only main's
+#     copy of the workflow may read the secrets.
+#   - The four secrets of that environment: DEPLOY_HOST (the server's address), DEPLOY_USER
+#     (poll), DEPLOY_SSH_KEY (the private half of the CI deploy key) and DEPLOY_HOST_KEY (one
+#     known_hosts line, from ssh-keyscan -t ed25519 <host>, checked by another route).
 #
 # Exit status: 0 deployed and healthy; 1 failed (the message says where); 2 wrong usage.
 set -euo pipefail
