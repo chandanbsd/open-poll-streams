@@ -48,6 +48,15 @@ defmodule OpenPollStreams.RuntimeConfigTest do
       assert error.message =~ "environment variable PHX_HOST is missing"
     end
 
+    test "only spaces raises the same way" do
+      for blank <- ["   ", "\t", " \n "] do
+        System.put_env("PHX_HOST", blank)
+
+        error = assert_raise RuntimeError, fn -> read_runtime(:prod) end
+        assert error.message =~ "environment variable PHX_HOST is missing"
+      end
+    end
+
     test "never falls back to example.com" do
       assert_raise RuntimeError, fn -> read_runtime(:prod) end
       System.put_env("PHX_HOST", "")
@@ -56,6 +65,13 @@ defmodule OpenPollStreams.RuntimeConfigTest do
 
     test "set is used as the endpoint's host" do
       System.put_env("PHX_HOST", "poll.example.org")
+
+      assert [host: "poll.example.org", port: 443, scheme: "https"] =
+               read_runtime(:prod) |> endpoint_config() |> Keyword.fetch!(:url)
+    end
+
+    test "spaces around a value are not part of the host" do
+      System.put_env("PHX_HOST", "  poll.example.org ")
 
       assert [host: "poll.example.org", port: 443, scheme: "https"] =
                read_runtime(:prod) |> endpoint_config() |> Keyword.fetch!(:url)

@@ -73,8 +73,8 @@ if config_env() == :prod do
   # No default on purpose: with a wrong host `check_origin` rejects every LiveView websocket, so
   # answering a poll still works while live updates silently stop. Better to refuse to boot.
   host =
-    case System.get_env("PHX_HOST") do
-      host when host in [nil, ""] ->
+    case String.trim(System.get_env("PHX_HOST") || "") do
+      "" ->
         raise """
         environment variable PHX_HOST is missing.
         It is the domain name visitors use; the app checks every websocket's origin against it,
