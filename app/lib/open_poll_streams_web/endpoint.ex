@@ -36,6 +36,19 @@ defmodule OpenPollStreamsWeb.Endpoint do
     plug Phoenix.Ecto.CheckRepoStatus, otp_app: :open_poll_streams
   end
 
+  # Behind the reverse proxy every request arrives from the proxy's address, so
+  # the client's address is restored from x-forwarded-for. The sign-in limit
+  # counts conn.remote_ip, and without this every admin would share one limit.
+  # Only the address is restored here: Plug.SSL runs before this plug and
+  # restores the scheme itself (config/prod.exs), and the web server passes the
+  # Host header through unchanged.
+  #
+  # Trust: the app container is never published to the network except to the web
+  # server container, and the web server sets x-forwarded-for itself. If the app
+  # were ever reachable directly, any client could send this header and pick the
+  # address the limit counts, so it must not be.
+  plug :restore_client_address
+
   plug Phoenix.LiveDashboard.RequestLogger,
     param_key: "request_logger",
     cookie_key: "request_logger"
@@ -55,6 +68,20 @@ defmodule OpenPollStreamsWeb.Endpoint do
   plug Plug.Head
   plug Plug.Session, @session_options
   plug OpenPollStreamsWeb.Router
+
+  @rewrite_client_address Plug.RewriteOn.init([:x_forwarded_for])
+
+  # Plug.RewriteOn ignores a header it cannot read as an address, but it raises
+  # on one that is not valid UTF-8 (Plug 1.20.4), and that would be a 500 for a
+  # request any client can send. Such a header is left alone, like any other
+  # malformed one, and the request keeps the proxy's address.
+  defp restore_client_address(conn, _opts) do
+    if conn |> get_req_header("x-forwarded-for") |> Enum.all?(&String.valid?/1) do
+      Plug.RewriteOn.call(conn, @rewrite_client_address)
+    else
+      conn
+    end
+  end
 
   # The web server and CI call the health check every few seconds, so its
   # requests are not logged. The router leaves its own log line out too.

@@ -9,13 +9,18 @@ config :open_poll_streams, OpenPollStreamsWeb.Endpoint,
   cache_static_manifest: "priv/static/cache_manifest.json"
 
 # Force using SSL in production. This also sets the "strict-security-transport" header,
-# known as HSTS. If you have a health check endpoint, you may want to exclude it below.
-# Note `:force_ssl` is required to be set at compile-time.
+# known as HSTS. Note `:force_ssl` is required to be set at compile-time.
+#
+# The web server container ends HTTPS and talks plain HTTP to the app, so the
+# scheme comes from x-forwarded-proto. Plug.SSL is the first plug of the
+# endpoint, ahead of the plugs in endpoint.ex, which is why it has its own
+# rewrite_on. The health check is excluded because the web server and CI probe
+# it over plain HTTP from another container.
 config :open_poll_streams, OpenPollStreamsWeb.Endpoint,
   force_ssl: [
     rewrite_on: [:x_forwarded_proto],
     exclude: [
-      # paths: ["/health"],
+      paths: ["/health"],
       hosts: ["localhost", "127.0.0.1"]
     ]
   ]
