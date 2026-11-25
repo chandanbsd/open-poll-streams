@@ -5,7 +5,7 @@
 # into the web container (open-poll-streams-web.container). deploy/local/compose.proxy.yaml
 # mounts this same file with SITE_ADDRESS=http://:8080 for deploy/server/test-proxy.sh.
 #
-# SITE_ADDRESS is the domain name, from the env file. A bare domain turns on automatic HTTPS:
+# SITE_ADDRESS is the domain name, from web.env. A bare domain turns on automatic HTTPS:
 # Caddy listens on 80 (redirects to HTTPS and answers certificate checks) and 443.
 {
 	# Caddy's admin API would listen on 127.0.0.1:2019, and the app and the database share the

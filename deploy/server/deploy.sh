@@ -32,8 +32,11 @@
 #      cp Caddyfile ~/.config/open-poll-streams/
 #      cp pg-backup.service pg-backup.timer ~/.config/systemd/user/
 #      install -m 755 backup.sh deploy.sh ~/.local/bin/
-#   5. cp app.env.example ~/.config/open-poll-streams/app.env, then chmod 600 it and put real
-#      values in it. The same for backup.env.example and backup.env (the backup copy command).
+#   5. for f in db app web backup; do
+#        install -m 600 $f.env.example ~/.config/open-poll-streams/$f.env; done
+#      then put real values in the four files (backup.env holds the backup copy command). The
+#      password in db.env and the one inside DATABASE_URL in app.env must be the same. Each
+#      container reads only its own file, so Caddy never gets the secret key or the password.
 #   6. podman login ghcr.io          (only if the image is private; a token that can read packages)
 #   7. systemctl --user daemon-reload && systemctl --user enable --now pg-backup.timer
 #   8. ~/.local/bin/deploy.sh <tag>  (starts the database, migrates, starts the app)
@@ -88,7 +91,7 @@ esac
 exec </dev/null
 
 command -v podman >/dev/null 2>&1 || die "podman is not installed"
-[ -r "$APP_ENV_FILE" ] || die "the env file $APP_ENV_FILE is missing or unreadable; copy app.env.example there and fill it in"
+[ -r "$APP_ENV_FILE" ] || die "the env file $APP_ENV_FILE is missing or unreadable; install app.env.example there (mode 600) and fill it in"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 systemctl --user show-environment >/dev/null 2>&1 ||
   die "cannot reach this user's systemd; log in over ssh as the service user, and check that lingering is on (loginctl enable-linger)"

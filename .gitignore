@@ -2,5 +2,7 @@
 .DS_Store
 
 # Real env files live only on the server (see deploy/server/); never commit one.
+deploy/server/db.env
 deploy/server/app.env
+deploy/server/web.env
 deploy/server/backup.env

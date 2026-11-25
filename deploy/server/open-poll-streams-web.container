@@ -19,8 +19,10 @@ After=open-poll-streams-app.service
 [Container]
 ContainerName=open-poll-streams-web
 Image=docker.io/library/caddy:2.11.9
-# SITE_ADDRESS (the domain name) comes from the env file; the Caddyfile reads it.
-EnvironmentFile=%h/.config/open-poll-streams/app.env
+# SITE_ADDRESS (the domain name) comes from web.env; the Caddyfile reads it. This is the one
+# container that faces the internet, and it shares the pod's loopback with the database, so it
+# gets this file and no other: no secret key, no database password, no DATABASE_URL.
+EnvironmentFile=%h/.config/open-poll-streams/web.env
 Pod=open-poll-streams.pod
 # :ro because Caddy never writes to it; Z gives the file its own SELinux label where SELinux is on
 Volume=%h/.config/open-poll-streams/Caddyfile:/etc/caddy/Caddyfile:ro,Z

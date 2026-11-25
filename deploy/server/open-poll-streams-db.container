@@ -2,9 +2,11 @@
 #
 # Installed in ~/.config/containers/systemd/ of the service user. Quadlet generates
 # open-poll-streams-db.service from it. It joins the pod open-poll-streams (open-poll-streams.pod),
-# so it shares one network namespace with the app and web containers. The password and database
-# name come from the env file (app.env.example lists them); the image only uses them the first
-# time it starts on an empty volume.
+# so it shares one network namespace with the app and web containers. The user, password and
+# database name come from db.env (db.env.example lists them); the image only uses them the first
+# time it starts on an empty volume. This container reads no other env file, and no other
+# container reads this one: only the database has the database password in its environment
+# apart from the app, which has it inside its own DATABASE_URL (app.env).
 #
 # PostgreSQL 19.0 is the version in deploy/dev/versions.env (POSTGRES_VERSION), and
 # deploy/server/test-backup.sh fails if the two differ. No AutoUpdate: deploy.sh is the only
@@ -15,7 +17,7 @@ Description=open-poll-streams PostgreSQL
 [Container]
 ContainerName=open-poll-streams-db
 Image=docker.io/library/postgres:19.0
-EnvironmentFile=%h/.config/open-poll-streams/app.env
+EnvironmentFile=%h/.config/open-poll-streams/db.env
 Pod=open-poll-streams.pod
 Volume=open-poll-streams-db.volume:/var/lib/postgresql
 # No published port, and PostgreSQL listens on the pod's loopback only. The pod publishes just

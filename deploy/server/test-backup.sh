@@ -108,9 +108,67 @@ else
 fi
 expect "the database listens on the pod's loopback only" "Exec=-c listen_addresses=127.0.0.1" \
   "$(grep '^Exec=' "$server/open-poll-streams-db.container" || true)"
-expect "the env example points the app at the database on 127.0.0.1" \
-  "DATABASE_URL=ecto://open_poll_streams:change-me@127.0.0.1/open_poll_streams_prod" \
-  "$(grep '^DATABASE_URL=' "$server/app.env.example" || true)"
+
+# Each container reads only its own env file. The web container faces the internet and shares the
+# pod's loopback with the database, so its environment (`podman inspect`, a crash dump) must hold
+# no secret key, no database password and no DATABASE_URL.
+env_dir='%h/.config/open-poll-streams'
+for unit in db app web; do
+  expect "the $unit unit reads only its own env file ($unit.env)" \
+    "EnvironmentFile=$env_dir/$unit.env" \
+    "$(grep -Ei '^[[:space:]]*Environment(File)?[[:space:]]*=' "$server/open-poll-streams-$unit.container" || true)"
+done
+# env_names FILE prints the names of the settings in FILE, in order, on one line.
+env_names() {
+  sed -n 's/^[[:space:]]*\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$1" | tr '\n' ' ' | sed 's/ $//'
+}
+# env_value FILE NAME prints the value of the first NAME= line of FILE.
+env_value() { sed -n "s/^[[:space:]]*$2=//p" "$1" | head -n 1; }
+expect "db.env.example holds exactly the database's settings" \
+  "POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB" "$(env_names "$server/db.env.example")"
+expect "app.env.example holds exactly the app's settings" \
+  "DATABASE_URL SECRET_KEY_BASE PHX_HOST ADMIN_EMAILS" "$(env_names "$server/app.env.example")"
+expect "web.env.example holds exactly the web server's setting" \
+  "SITE_ADDRESS" "$(env_names "$server/web.env.example")"
+if grep -Ev '^[[:space:]]*(#|$)' "$server/web.env.example" | grep -Eiq 'SECRET_KEY_BASE|DATABASE_URL|PASSWORD'; then
+  fail "web.env.example holds no SECRET_KEY_BASE, DATABASE_URL or PASSWORD"
+else
+  pass "web.env.example holds no SECRET_KEY_BASE, DATABASE_URL or PASSWORD"
+fi
+if [ -f "$server/open-poll-streams-web.container" ] &&
+  grep -Ev '^[[:space:]]*#' "$server/open-poll-streams-web.container" |
+  grep -Eiq 'SECRET_KEY_BASE|DATABASE_URL|PASSWORD|app\.env|db\.env'; then
+  fail "the web unit names no secret and no env file but web.env"
+else
+  pass "the web unit names no secret and no env file but web.env"
+fi
+# The database's user, password and name are written twice (db.env and DATABASE_URL in app.env),
+# so the examples must agree, and so must the domain name in app.env and web.env.
+expect "the app's DATABASE_URL example names the database of db.env.example, on 127.0.0.1" \
+  "ecto://$(env_value "$server/db.env.example" POSTGRES_USER):$(env_value "$server/db.env.example" POSTGRES_PASSWORD)@127.0.0.1/$(env_value "$server/db.env.example" POSTGRES_DB)" \
+  "$(env_value "$server/app.env.example" DATABASE_URL)"
+expect "PHX_HOST in app.env.example is the SITE_ADDRESS of web.env.example" \
+  "$(env_value "$server/web.env.example" SITE_ADDRESS)" "$(env_value "$server/app.env.example" PHX_HOST)"
+# The real files live only on the server.
+for env_file in db.env app.env web.env backup.env; do
+  if git -C "$root" check-ignore -q "$server/$env_file"; then
+    pass ".gitignore covers the real $env_file"
+  else
+    fail ".gitignore covers the real $env_file"
+  fi
+done
+expect "deploy.sh reads the app's env file for its migration container" \
+  'APP_ENV_FILE="$HOME/.config/open-poll-streams/app.env"' "$(grep '^APP_ENV_FILE=' "$server/deploy.sh" || true)"
+if grep -Ev '^[[:space:]]*#' "$server/deploy.sh" | grep -Eq 'db\.env|web\.env'; then
+  fail "deploy.sh reads neither db.env nor web.env"
+else
+  pass "deploy.sh reads neither db.env nor web.env"
+fi
+if grep -Ev '^[[:space:]]*#' "$server/backup.sh" | grep -Eq 'app\.env|db\.env|web\.env'; then
+  fail "backup.sh reads none of the containers' env files (pg_dump uses the database container's own environment)"
+else
+  pass "backup.sh reads none of the containers' env files (pg_dump uses the database container's own environment)"
+fi
 expect "Caddy proxies to the app on the pod's loopback" "reverse_proxy 127.0.0.1:4000" \
   "$(grep -E '^[[:space:]]*reverse_proxy ' "$server/Caddyfile" | sed 's/^[[:space:]]*//')"
 # Caddy's admin API would be reachable by the app and the database in the shared namespace.
