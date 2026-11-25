@@ -75,9 +75,11 @@ services:
       nofile:
         soft: 65536
         hard: 65536
-    # The Podman machine has 2 GiB. If the generator outgrows this it is stopped
-    # alone, instead of taking the whole machine down with it.
-    mem_limit: 900m
+    # If the generator outgrows this it is stopped alone, instead of taking the whole
+    # machine down with it. The default suits the 2 GiB Podman machine and 1,000
+    # viewers (about 150 MB for them); a run of 10,000 viewers needs about 2 GB, so set
+    # LOADTEST_MEM_LIMIT=2400m for it on a machine that has the memory.
+    mem_limit: ${LOADTEST_MEM_LIMIT:-900m}
     volumes:
       - ../../app:/work
       - hex-cache:/root/.hex
