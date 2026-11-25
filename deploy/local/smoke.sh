@@ -191,6 +191,23 @@ if [ -n "$poll_id" ]; then
   status="$(req -b "$voter" --data-urlencode "option_id=$option" "$base/p/$poll_id/answer")"
   expect "9 a POST without the CSRF token is refused (403)" 403 "$status"
   expect "9 ... and records nothing (count is still 1)" 1 "$(count_answers)"
+
+  # A browser that never stores the session cookie posts the page's token with no cookie. It
+  # must be refused, and told why, with a link back to try again.
+  status="$(req --data-urlencode "_csrf_token=$token" --data-urlencode "option_id=$option" \
+    "$base/p/$poll_id/answer")"
+  expect "9 a POST with the page's token but no session cookie is refused (403)" 403 "$status"
+  if grep -q "Nothing was saved" "$tmp/body" && grep -q "Allow cookies for this site" "$tmp/body"; then
+    pass "9 ... with a page that says nothing was saved and to allow cookies"
+  else
+    fail "9 ... with a page that says nothing was saved and to allow cookies (got '$(head -c 200 "$tmp/body")')"
+  fi
+  if grep -q "href=\"/p/$poll_id\"" "$tmp/body"; then
+    pass "9 ... and links back to the poll"
+  else
+    fail "9 ... and links back to the poll"
+  fi
+  expect "9 ... and still records nothing (count is 1)" 1 "$(count_answers)"
 else
   fail "9 the voter flow (no poll to answer)"
 fi
