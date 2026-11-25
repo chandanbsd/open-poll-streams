@@ -32,6 +32,12 @@ defmodule OpenPollStreamsWeb.Router do
     get "/", PageController, :home
   end
 
+  # The health check goes through no pipeline: no session, no CSRF, no cookie
+  # and no flash. Its requests are not logged (see the endpoint).
+  scope "/", OpenPollStreamsWeb do
+    get "/health", HealthController, :show, log: false
+  end
+
   scope "/", OpenPollStreamsWeb do
     pipe_through [:browser, :voter]
 

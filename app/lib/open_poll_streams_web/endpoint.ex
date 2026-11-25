@@ -41,7 +41,10 @@ defmodule OpenPollStreamsWeb.Endpoint do
     cookie_key: "request_logger"
 
   plug Plug.RequestId
-  plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
+
+  plug Plug.Telemetry,
+    event_prefix: [:phoenix, :endpoint],
+    log: {__MODULE__, :log_level, []}
 
   plug Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
@@ -52,4 +55,9 @@ defmodule OpenPollStreamsWeb.Endpoint do
   plug Plug.Head
   plug Plug.Session, @session_options
   plug OpenPollStreamsWeb.Router
+
+  # The web server and CI call the health check every few seconds, so its
+  # requests are not logged. The router leaves its own log line out too.
+  def log_level(%{path_info: ["health"]}), do: false
+  def log_level(_conn), do: :info
 end
