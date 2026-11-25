@@ -52,7 +52,10 @@ services:
       db:
         condition: service_healthy
 
-  # The load test of Task 16 runs here, against the app service.
+  # The load test of Task 16 runs here, against the app service, through
+  # deploy/loadtest/run.sh (which also creates the poll and takes the stats).
+  # `mix poll.loadtest` asks Mix only for the configuration and never starts the
+  # application, so the dev Repo never looks for a dev database in this container.
   loadtest:
     profiles: ["loadtest"]
     build:
@@ -67,6 +70,14 @@ services:
     working_dir: /work
     environment:
       MIX_ENV: dev
+    # One socket for each simulated viewer, and the default limit is far lower.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    # The Podman machine has 2 GiB. If the generator outgrows this it is stopped
+    # alone, instead of taking the whole machine down with it.
+    mem_limit: 900m
     volumes:
       - ../../app:/work
       - hex-cache:/root/.hex

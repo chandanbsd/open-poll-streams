@@ -517,6 +517,7 @@ Elixir is not installed on the host. Every mix command runs in the `mix` contain
 - `deploy/dev/mix.sh <task> <args>` runs any other mix task, for example `ecto.migrate` or `phx.gen.live`.
 - `podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml up -d --wait db` starts the database; the same command with `down` stops it (data stays) and with `down -v` deletes the data.
 - `deploy/dev/check.sh` proves the database and mix both answer.
+- `mix poll.loadtest --url http://app:4000 --poll ID --viewers N --answers-per-second R --duration S` is the local load test (dev and test only). Do not run it by hand: `bash deploy/loadtest/run.sh VIEWERS RATE SECONDS` starts the stack, makes the poll, runs the task in the compose `loadtest` service and keeps the results. The task starts no application (only `app.config` and the HTTP client's apps), and its first act is the guard that refuses every host but `localhost`, `127.0.0.1` and `app` unless the Software Engineer has set `LOADTEST_ALLOW_HOSTED`; never set it yourself.
 
 Dev and test config read the database host from `DB_HOST` (default `localhost`); the compose file sets it to `db`.
 
@@ -526,4 +527,5 @@ Dev and test config read the database host from `DB_HOST` (default `localhost`);
 - `config/` holds the config files; `config/runtime.exs` reads the production settings from the environment.
 - `priv/repo/migrations/` holds the migrations; `test/` mirrors `lib/`.
 - `rel/` and `lib/open_poll_streams/release.ex` hold the release files made by `phx.gen.release`.
+- `lib/open_poll_streams/load_test/` and `lib/mix/tasks/poll.loadtest.ex` hold the load test. `Guard`, `Report` and `Rendered` are pure and always compile; `Http`, `Viewer`, `Answerer` and the task are wrapped in `if Code.ensure_loaded?(Mint.WebSocket)`, because `mint_web_socket` is a dev and test dependency, so a `MIX_ENV=prod` build holds no load-test client (check with `MIX_ENV=prod compile --warnings-as-errors`). The tests are in `test/open_poll_streams/load_test/`; `run_test.exs` serves the endpoint over a real socket.
 - The compose file and image versions live in `../deploy/dev/`.

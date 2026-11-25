@@ -72,7 +72,12 @@ defmodule OpenPollStreams.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
       {:swoosh, "~> 1.16"},
-      {:bandit, "~> 1.5"}
+      {:bandit, "~> 1.5"},
+      # The local load test (mix poll.loadtest) holds the viewers' websockets
+      # open with it. It is for dev and test only: the release has no use for
+      # it, and the load-test modules that need it are compiled only where it
+      # exists (see OpenPollStreams.LoadTest.Viewer).
+      {:mint_web_socket, "~> 1.0", only: [:dev, :test]}
     ]
   end
 
