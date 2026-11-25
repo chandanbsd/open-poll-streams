@@ -86,22 +86,51 @@ expect "the web unit pins Caddy $caddy_version, as versions.env does" \
   "Image=docker.io/library/caddy:$caddy_version" \
   "$(grep '^Image=' "$server/open-poll-streams-web.container" || true)"
 
-# Only the web unit publishes ports; the app and the database sit on the private network.
-for unit in db app; do
-  if grep -Eq '^[[:space:]]*PublishPort[[:space:]]*=' "$server/open-poll-streams-$unit.container"; then
-    fail "the $unit unit publishes no port"
+# The three containers share one pod, and only the pod publishes ports (80, 443 and 443/udp):
+# no container unit sets PublishPort or Network, and all of them join the pod.
+expect "the pod publishes exactly 80, 443 and 443/udp" "80:80 443:443 443:443/udp" \
+  "$(sed -n 's/^PublishPort=//p' "$server/open-poll-streams.pod" | tr '\n' ' ' | sed 's/ $//')"
+expect "the pod's network is pasta, which keeps each visitor's address" "Network=pasta" \
+  "$(grep '^Network=' "$server/open-poll-streams.pod" || true)"
+for unit in db app web; do
+  expect "the $unit unit joins the pod" "Pod=open-poll-streams.pod" \
+    "$(grep '^Pod=' "$server/open-poll-streams-$unit.container" || true)"
+  if grep -Eq '^[[:space:]]*(PublishPort|Network)[[:space:]]*=' "$server/open-poll-streams-$unit.container"; then
+    fail "the $unit unit publishes no port and sets no network (the pod does)"
   else
-    pass "the $unit unit publishes no port"
+    pass "the $unit unit publishes no port and sets no network (the pod does)"
   fi
 done
-expect "the web unit publishes exactly 80, 443 and 443/udp" "80:80 443:443 443:443/udp" \
-  "$(sed -n 's/^PublishPort=//p' "$server/open-poll-streams-web.container" | tr '\n' ' ' | sed 's/ $//')"
-for unit in db app web; do
-  expect "the $unit unit is on the private network" "Network=open-poll-streams.network" \
-    "$(grep '^Network=' "$server/open-poll-streams-$unit.container" || true)"
-done
+if [ -e "$server/open-poll-streams.network" ]; then
+  fail "there is no private network unit (the containers share the pod's namespace)"
+else
+  pass "there is no private network unit (the containers share the pod's namespace)"
+fi
+expect "the database listens on the pod's loopback only" "Exec=-c listen_addresses=127.0.0.1" \
+  "$(grep '^Exec=' "$server/open-poll-streams-db.container" || true)"
+expect "the env example points the app at the database on 127.0.0.1" \
+  "DATABASE_URL=ecto://open_poll_streams:change-me@127.0.0.1/open_poll_streams_prod" \
+  "$(grep '^DATABASE_URL=' "$server/app.env.example" || true)"
+expect "Caddy proxies to the app on the pod's loopback" "reverse_proxy 127.0.0.1:4000" \
+  "$(grep -E '^[[:space:]]*reverse_proxy ' "$server/Caddyfile" | sed 's/^[[:space:]]*//')"
+# Caddy's admin API would be reachable by the app and the database in the shared namespace.
+if grep -Eq '^[[:space:]]*admin[[:space:]]+off[[:space:]]*$' "$server/Caddyfile"; then
+  pass "the Caddyfile turns Caddy's admin API off"
+else
+  fail "the Caddyfile turns Caddy's admin API off"
+fi
+# trusted_proxies would make Caddy keep (and append to) a client's X-Forwarded-For. Comments may mention it.
+if grep -Eq '^[^#]*trusted_proxies' "$server/Caddyfile"; then
+  fail "the Caddyfile sets no trusted_proxies"
+else
+  pass "the Caddyfile sets no trusted_proxies"
+fi
 expect "the app unit raises the open-file limit" "Ulimit=nofile=65536:65536" \
   "$(grep '^Ulimit=' "$server/open-poll-streams-app.container" || true)"
+expect "the app unit never pulls (deploy.sh puts the image there)" "Pull=never" \
+  "$(grep '^Pull=' "$server/open-poll-streams-app.container" || true)"
+expect "the app unit runs under an init process" "PodmanArgs=--init" \
+  "$(grep '^PodmanArgs=' "$server/open-poll-streams-app.container" || true)"
 # A restart on an unhealthy check would turn a database outage into a restart loop of the app.
 if grep -Eqi '^[[:space:]]*HealthOnFailure[[:space:]]*=' "$server"/*.container; then
   fail "no unit sets HealthOnFailure"

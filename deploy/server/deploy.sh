@@ -27,7 +27,7 @@
 #  As poll (log in over ssh as poll; su does not give systemctl --user a session):
 #   3. mkdir -p ~/.config/containers/systemd ~/.config/systemd/user ~/.config/open-poll-streams \
 #        ~/.local/bin ~/.local/state/open-poll-streams
-#   4. cp open-poll-streams*.network open-poll-streams*.volume open-poll-streams*.container \
+#   4. cp open-poll-streams.pod open-poll-streams*.volume open-poll-streams*.container \
 #        ~/.config/containers/systemd/
 #      cp Caddyfile ~/.config/open-poll-streams/
 #      cp pg-backup.service pg-backup.timer ~/.config/systemd/user/
@@ -50,7 +50,7 @@ HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
 
 # These must match the units in this folder.
 DEPLOYED_IMAGE="localhost/open-poll-streams:deployed"
-NETWORK="open-poll-streams"
+POD="open-poll-streams"
 DB_UNIT="open-poll-streams-db.service"
 APP_UNIT="open-poll-streams-app.service"
 APP_CONTAINER="open-poll-streams-app"
@@ -135,8 +135,8 @@ say "making sure the database unit is running"
 systemctl --user start "$DB_UNIT" ||
   die "the database unit did not start (journalctl --user -u $DB_UNIT shows why). Nothing was changed."
 
-say "running the migrations from $tag in a one-off container"
-podman run --rm --pull=never --network "$NETWORK" --env-file "$APP_ENV_FILE" "$image" /app/bin/migrate ||
+say "running the migrations from $tag in a one-off container in the pod"
+podman run --rm --pull=never --pod "$POD" --env-file "$APP_ENV_FILE" "$image" /app/bin/migrate ||
   die "the migration failed. The running app was not touched: it still runs ${current:-no recorded tag}."
 
 say "making $tag the deployed image"
@@ -147,6 +147,10 @@ fi
 write_state deployed-tag "$tag"
 
 say "restarting $APP_UNIT"
+# Starting the database unit starts the whole pod, app unit included, so on a first deploy the app
+# unit has already tried to start before the image existed and may have hit systemd's start limit,
+# which would refuse this restart.
+systemctl --user reset-failed "$APP_UNIT" 2>/dev/null || true
 if ! systemctl --user restart "$APP_UNIT"; then
   echo "deploy.sh: the app unit failed to restart (journalctl --user -u $APP_UNIT shows why); $tag is the deployed image" >&2
   rollback_hint

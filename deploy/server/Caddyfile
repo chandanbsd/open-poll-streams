@@ -1,12 +1,20 @@
 # Caddyfile: the web server of open-poll-streams. Caddy ends HTTPS, gets and renews the
-# certificate by itself, and proxies everything to the app on the private network.
+# certificate by itself, and proxies everything to the app on the same pod's loopback.
 #
 # Installed as ~/.config/open-poll-streams/Caddyfile of the service user and mounted read-only
-# into the web container (open-poll-streams-web.container). deploy/local/compose.yaml mounts
-# this same file with SITE_ADDRESS=http://:8080 for deploy/server/test-proxy.sh.
+# into the web container (open-poll-streams-web.container). deploy/local/compose.proxy.yaml
+# mounts this same file with SITE_ADDRESS=http://:8080 for deploy/server/test-proxy.sh.
 #
 # SITE_ADDRESS is the domain name, from the env file. A bare domain turns on automatic HTTPS:
 # Caddy listens on 80 (redirects to HTTPS and answers certificate checks) and 443.
+{
+	# Caddy's admin API would listen on 127.0.0.1:2019, and the app and the database share the
+	# pod's network namespace, so either of them could reach it and reconfigure Caddy. Off.
+	# Without it `caddy reload` does not work: after a change to this file, restart the unit
+	# (systemctl --user restart open-poll-streams-web.service).
+	admin off
+}
+
 {$SITE_ADDRESS} {
 	# Access logs, as JSON, in a file that rolls over at 10 MiB and compresses what it rolled.
 	# They hold visitors' IP addresses, so they are kept short: rolled files older than
@@ -23,15 +31,17 @@
 		format json
 	}
 
-	# The app is on the same private network, under its container name, on its own port 4000.
+	# The app is in the same pod, so it is on this container's own loopback, port 4000.
 	# WebSockets (LiveView) need nothing more here: Caddy's reverse_proxy docs say it proxies
 	# them by itself, and responses stream without buffering settings for this app.
 	#
 	# Deliberately no trusted_proxies, in this block or in the global options. With it unset,
-	# Caddy ignores any X-Forwarded-For the client sent and REPLACES it with the real address
-	# of the peer. The app trusts the leftmost entry of that header for the sign-in limit, so
-	# the proxy must replace it and never append to it; test-proxy.sh checks that it does.
+	# Caddy ignores any X-Forwarded-For the client sent and REPLACES it with the address the
+	# connection came from: the visitor's own address, which the pod's pasta keeps (a request
+	# made on the server itself shows the server's own address or pasta's 169.254.1.2). The app
+	# trusts the leftmost entry of that header for the sign-in limit, so the proxy must replace
+	# it and never append to it; test-proxy.sh checks that it does.
 	#
 	# The security headers are Phoenix's own, so none are added here.
-	reverse_proxy open-poll-streams-app:4000
+	reverse_proxy 127.0.0.1:4000
 }

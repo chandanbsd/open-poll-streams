@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # Local check of the proxy trust model: the real deploy/server/Caddyfile in front of the
-# real release, in plain-HTTP mode (profile `proxy` of deploy/local/compose.yaml), with
-# every check made through port 8080, the way a browser reaches the app in production.
+# real release, in plain-HTTP mode (deploy/local/compose.proxy.yaml on top of compose.yaml,
+# Caddy in the app's network namespace as in the server's pod), with every check made through
+# port 8080, the way a browser reaches the app in production.
 #
 #   bash deploy/server/test-proxy.sh
 #
 # The app limits admin sign-ins per client address and takes that address from the
 # LEFTMOST entry of X-Forwarded-For. That is safe only if Caddy replaces whatever the
-# client sent with the real peer address, so the first check sends six sign-ins with six
-# different spoofed addresses and requires the limit to bite on the sixth.
+# client sent with the address the connection came from, so the first check sends six
+# sign-ins with six different spoofed addresses and requires the limit to bite on the sixth,
+# and another reads the app's own limiter to see which address it counted them under.
+#
+# What it cannot show: this stack is on a compose bridge network, where rootless Podman makes
+# every connection look as if it came from the container's own address, so the address Caddy
+# logs here is not a visitor's. Keeping the visitor's own address is the server pod's job
+# (pasta), which this test does not run.
 #
 # Takes a few minutes: it waits out the one-minute sign-in window once. The stack is
 # always taken down at the end (the database volume stays, like smoke.sh). SECRET_KEY_BASE
@@ -29,7 +36,8 @@ failures=0
 started=0
 
 compose() {
-  podman compose --env-file deploy/dev/versions.env -f deploy/local/compose.yaml --profile proxy "$@"
+  podman compose --env-file deploy/dev/versions.env \
+    -f deploy/local/compose.yaml -f deploy/local/compose.proxy.yaml "$@"
 }
 
 cleanup() {
@@ -78,10 +86,10 @@ html_input() {
     grep -o 'value="[^"]*"' | head -n 1 | cut -d'"' -f2 || true
 }
 
-echo "== the proxy profile"
-services="$(compose config --services)" || die "the proxy profile: compose config failed"
-printf '%s\n' "$services" | grep -qx web || die "the proxy profile defines a web service (deploy/local/compose.yaml has none)"
-pass "the proxy profile defines a web service"
+echo "== the proxy override"
+services="$(compose config --services)" || die "the proxy override: compose config failed"
+printf '%s\n' "$services" | grep -qx web || die "the proxy override defines a web service (deploy/local/compose.proxy.yaml is missing or has none)"
+pass "the proxy override defines a web service"
 
 echo "== building and starting the stack with the proxy"
 started=1
@@ -168,8 +176,8 @@ result="$(series "$direct" "$tmp/direct.jar" 203.0.113)"
 expect "a0 control: straight to the app, six spoofed addresses are never limited" \
   " 302 302 302 302 302 302|302" "$result"
 
-# (a) The same six sign-ins through Caddy: Caddy replaces the header with the real peer
-# address, so all of them count against one address and the sixth is limited.
+# (a) The same six sign-ins through Caddy: Caddy replaces the header with the address the
+# connection came from, so all of them count against one address and the sixth is limited.
 window_start=$SECONDS
 result="$(series "$proxy" "$tmp/proxy.jar" 198.51.100)"
 expect "a six sign-ins through Caddy with six spoofed X-Forwarded-For values: five answered, the sixth limited" \
@@ -194,6 +202,19 @@ if grep -Eq '"(remote_ip|client_ip)":"198\.51\.100\.' "$tmp/access.log"; then
 else
   pass "e no log line has a spoofed address as remote_ip or client_ip"
 fi
+# The address the app itself counted the sign-ins under: the keys of its limiter, read from
+# the running release. The control's spoofed addresses (203.0.113.x) are its own keys.
+keys="$(compose exec -T app bin/open_poll_streams rpc 'for {{:login, ip}, _, _} <- :ets.tab2list(OpenPollStreams.RateLimiter), do: IO.puts("login-key " <> ip)' |
+  tr -d '\r' | sed -n 's/^login-key //p' | sort -u || true)"
+via_caddy="$(printf '%s\n' "$keys" | grep -v '^203\.0\.113\.' | grep . || true)"
+expect "e the app counted the sign-ins under one address, the one Caddy logged as remote_ip" \
+  "$remote_ips" "$via_caddy"
+if printf '%s\n' "$keys" | grep -q '^198\.51\.100\.'; then
+  fail "e no sign-in was counted under a spoofed address"
+else
+  pass "e no sign-in was counted under a spoofed address"
+fi
+echo "NOTE  the address above is $remote_ips: on this compose bridge network that is the container's own, not a visitor's (see the top of this file)"
 if grep -q '_open_poll_streams_key' "$tmp/access.log" || grep -qi 'x-csrf-token' "$tmp/access.log"; then
   fail "e the access log holds no session cookie"
 else

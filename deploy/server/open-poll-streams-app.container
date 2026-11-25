@@ -1,7 +1,7 @@
 # Quadlet unit: the app container (the Phoenix release). Rootless: a user unit of the service user.
 #
 # Installed in ~/.config/containers/systemd/ of the service user. Quadlet generates
-# open-poll-streams-app.service from it.
+# open-poll-streams-app.service from it. It joins the pod open-poll-streams (open-poll-streams.pod).
 #
 # The image is localhost/open-poll-streams:deployed. A Quadlet Image= value cannot use a
 # variable, so deploy.sh pulls ghcr.io/chandanbsd/open-poll-streams:<tag>, retags it as
@@ -18,8 +18,10 @@ Image=localhost/open-poll-streams:deployed
 # deploy.sh puts the image there; never look for it in a registry.
 Pull=never
 EnvironmentFile=%h/.config/open-poll-streams/app.env
-Network=open-poll-streams.network
-# No published port: only the web container, on the private network, reaches the app.
+Pod=open-poll-streams.pod
+# No published port: the pod publishes only 80 and 443 (to Caddy), so only Caddy, on the pod's
+# 127.0.0.1:4000, reaches the app. The release itself listens on every address of the pod; the
+# pod's published ports are what keep it unreachable from outside.
 # The default limit of 1024 open files would cap the app at about a thousand connections.
 Ulimit=nofile=65536:65536
 # An init process as PID 1 reaps zombies and passes the stop signal on to the release.

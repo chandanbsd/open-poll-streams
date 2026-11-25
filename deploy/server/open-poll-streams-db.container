@@ -1,9 +1,10 @@
 # Quadlet unit: the PostgreSQL container. Rootless: it runs as a user unit of the service user.
 #
 # Installed in ~/.config/containers/systemd/ of the service user. Quadlet generates
-# open-poll-streams-db.service from it. The password and database name come from the env file
-# (app.env.example lists them); the image only uses them the first time it starts on an empty
-# volume.
+# open-poll-streams-db.service from it. It joins the pod open-poll-streams (open-poll-streams.pod),
+# so it shares one network namespace with the app and web containers. The password and database
+# name come from the env file (app.env.example lists them); the image only uses them the first
+# time it starts on an empty volume.
 #
 # PostgreSQL 19.0 is the version in deploy/dev/versions.env (POSTGRES_VERSION), and
 # deploy/server/test-backup.sh fails if the two differ. No AutoUpdate: deploy.sh is the only
@@ -15,9 +16,13 @@ Description=open-poll-streams PostgreSQL
 ContainerName=open-poll-streams-db
 Image=docker.io/library/postgres:19.0
 EnvironmentFile=%h/.config/open-poll-streams/app.env
-Network=open-poll-streams.network
+Pod=open-poll-streams.pod
 Volume=open-poll-streams-db.volume:/var/lib/postgresql
-# No published port: the database is reachable on the private network only.
+# No published port, and PostgreSQL listens on the pod's loopback only. The pod publishes just
+# ports 80 and 443 (pasta forwards nothing else), so the database is out of reach from outside
+# already; this is a second lock. The image's entrypoint puts "postgres" in front of these
+# arguments, and during the first start it still uses its own socket-only server.
+Exec=-c listen_addresses=127.0.0.1
 # -h 127.0.0.1 makes the check use TCP: the image's start-up server, which runs while it
 # creates the first database, listens on its socket only, so the check passes only once the
 # real server runs.

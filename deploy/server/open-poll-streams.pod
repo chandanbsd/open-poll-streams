@@ -1,0 +1,37 @@
+# Quadlet pod: the one network namespace the db, app and web containers share.
+#
+# Installed in ~/.config/containers/systemd/ of the service user (rootless Quadlet; see the
+# handover steps in the header of deploy.sh). Quadlet turns it into the user unit
+# open-poll-streams-pod.service and the Podman pod open-poll-streams; each container unit joins
+# it with Pod=open-poll-streams.pod, depends on the pod unit, and sets no Network= or
+# PublishPort= of its own (Podman does not allow them on a container in a pod).
+#
+# Why a pod and not a private bridge network: on a user-defined network rootless Podman serves a
+# published port through a userspace proxy, and the container then sees every connection as
+# coming from its own address (measured with Podman 6.1.4). Caddy would write the same
+# X-Forwarded-For for every visitor and the app's per-address sign-in limit would count all
+# visitors together. With Network=pasta the pod's published ports are forwarded by pasta, which
+# keeps the address the connection came from. Measured with Podman 6.1.4 in the Podman machine:
+# a connection from the Mac shows 192.168.127.1, the address the machine's network gives it, in
+# Caddy's access log, and the app's limiter counted its sign-ins under that address, apart from
+# the sign-ins made on the machine itself (which show the machine's own address, or pasta's
+# 169.254.1.2 when they use its network address).
+#
+# Inside the pod the three containers reach each other on 127.0.0.1: Caddy proxies to the app on
+# 127.0.0.1:4000 and the app reaches PostgreSQL on 127.0.0.1:5432. Browsers only ever reach what
+# is published here, ports 80 and 443; the app, the database and Caddy's admin API (off) listen
+# inside the pod only, and PostgreSQL listens on 127.0.0.1 alone.
+# Ports 80 and 443 are below 1024, so the rootless user may publish them only with the sysctl
+# drop-in 99-open-poll-streams.conf.
+[Pod]
+PodName=open-poll-streams
+Network=pasta
+PublishPort=80:80
+PublishPort=443:443
+# HTTP/3
+PublishPort=443:443/udp
+
+[Service]
+# The generated pod service defaults to Restart=on-failure, which does not restart it when all
+# its containers have stopped cleanly.
+Restart=always
