@@ -120,7 +120,7 @@ else
   fail "the Caddyfile turns Caddy's admin API off"
 fi
 # The access log holds visitors' addresses and must stay short: a daily roll (roll_at) and rolled
-# files kept at most 144h (6 days), given as hours or days. Comments may mention these.
+# files kept at most 120h (5 days), given as hours or days. Comments may mention these.
 if grep -Eq '^[[:space:]]*roll_at[[:space:]]+[0-9]{1,2}:[0-9]{2}[[:space:]]*$' "$server/Caddyfile"; then
   pass "the Caddyfile rolls the access log at a set time every day (roll_at)"
 else
@@ -133,12 +133,12 @@ case "$keep_for" in
   *) keep_hours="" ;;
 esac
 case "$keep_hours" in
-  '' | *[!0-9]*) fail "the Caddyfile keeps rolled access logs at most 144h (roll_keep_for is '$keep_for')" ;;
+  '' | *[!0-9]*) fail "the Caddyfile keeps rolled access logs at most 120h (roll_keep_for is '$keep_for')" ;;
   *)
-    if [ "$keep_hours" -ge 1 ] && [ "$keep_hours" -le 144 ]; then
-      pass "the Caddyfile keeps rolled access logs at most 144h (roll_keep_for $keep_for)"
+    if [ "$keep_hours" -ge 1 ] && [ "$keep_hours" -le 120 ]; then
+      pass "the Caddyfile keeps rolled access logs at most 120h (roll_keep_for $keep_for)"
     else
-      fail "the Caddyfile keeps rolled access logs at most 144h (roll_keep_for $keep_for)"
+      fail "the Caddyfile keeps rolled access logs at most 120h (roll_keep_for $keep_for)"
     fi
     ;;
 esac

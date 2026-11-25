@@ -16,23 +16,34 @@
 }
 
 {$SITE_ADDRESS} {
-	# Access logs, as JSON, in a file that Caddy rolls at 00:00 UTC every day and also at
-	# 10 MiB, compressing what it rolled. They hold visitors' IP addresses, so they are kept
-	# short: rolled files older than 6 days (144h) are deleted, and at most 30 are kept
-	# whatever their age. So the file being written holds at most one day of lines, and a line
-	# is gone about 7 days after it was written, while Caddy runs.
-	# Measured with the pinned Caddy (2.11.9), not promised by its docs: roll_at rolls on a
-	# timer, at the set time, whether or not a request came since the last roll, and that roll
-	# also deletes the rolled files that are too old (roll_interval, by contrast, rolls on the
-	# first write after the interval). What happens when Caddy is stopped at 00:00 was not
-	# measured.
+	# Access logs, as JSON, in a file that Caddy rolls every day at 00:00 (in the container's
+	# time zone, which is UTC because nothing sets TZ) and also at 10 MiB, compressing what it
+	# rolled. They hold visitors' IP addresses, so they are kept short: rolled files older than
+	# 5 days (120h) are deleted, and at most 30 are kept whatever their age.
+	#
+	# Measured with caddy:2.11.9 (not promised by its docs):
+	# - roll_at rolls on a timer, at the set time, with no request since the last roll;
+	#   roll_interval, by contrast, rolls on the first write after its interval.
+	# - That roll also deletes the rolled files older than roll_keep_for, judged by the age
+	#   the file has at the roll. With 120h, at a roll on 2026-11-25 07:06, files 10 days
+	#   7 hours, 6 days 1 hour and 5 days 7 hours old were deleted and files 4 days 8 hours
+	#   and 1 day 1 hour old were kept (with 144h: 24 days, 7 days and 6 days 1 hour old were
+	#   deleted and 4 days 19 hours and 1 day old were kept).
+	# Derived from the daily roll and that cutoff, not measured: a line written x after 00:00
+	# is rolled out at the next 00:00, so the file being written holds at most one day of
+	# lines. Its rolled file reaches 120h of age at the roll 5 days after that, give or take
+	# the milliseconds the roll takes. If the clean-up deletes it then, the line lived 5 to
+	# 6 days; if a file exactly at the cutoff survives one more roll, 6 to 7 days. So a line
+	# lives at most about 7 days.
+	# Not measured: which of the two happens at exactly the cutoff, and what happens when
+	# Caddy is stopped at 00:00. This is not a hard bound.
 	# (Caddy redacts the Cookie and Set-Cookie headers in these logs by default.)
 	log {
 		output file /var/log/caddy/access.log {
 			roll_size 10MiB
 			roll_at 00:00
 			roll_keep 30
-			roll_keep_for 144h
+			roll_keep_for 120h
 		}
 		format json
 	}
