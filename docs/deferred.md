@@ -35,3 +35,43 @@ This file tracks decisions and requests the Software Engineer has set aside to c
 - **Deferred:** Running totals for each option in the database, and totals kept in memory with batched saves.
 - **Why deferred:** The agent recommended deciding after a load test, because no capacity numbers exist for this application yet. "Recommendation approved" (the Software Engineer).
 - **Revisit when:** After a load test shows that counting from the rows cannot hold the design target in D2.
+
+## D4. Follow-ups found while building phase 1
+
+- **Raised:** 2026-11-25, at the end of the phase 1 build. Every task was reviewed and a final review of the whole branch judged each item below as safe to leave until after the first stack is opened. None changes what phase 1 promises.
+- **The question:** Which of these should be done before the pilot, which with phase 2, and which never?
+- **Decided for now:** Leave them as they are. They are listed so none is lost.
+- **Why deferred:** The final review put each in "can wait": it cannot lose data, expose a secret, let a visitor lock others out or misreport results.
+- **Revisit when:** Not set by the Software Engineer yet. A reasonable time is before the pilot opens to its first administrators.
+
+**Tests that are missing**
+- No test shows that the voter page does not subscribe to the totals topic when the viewer may not see results. The subscription and the guard in `handle_info` are tested together.
+- Three of the twelve results-visibility cases have no LiveView-level test (a 27-case table of the rules covers them). No test submits the admin form with the "only after answering" setting, and no web-level test covers a poll that closes by time.
+
+**App behaviour**
+- The close timer's boot-time rescan raises if the database cannot be reached at boot, so the app restarts until the database answers. The unit ordering on the server hides this.
+- Every unknown but valid poll link (`/p/<uuid>`) queues a database read through the one poll-cache process. A flood of random links could delay the refetch after a close. A short-lived "not found" cache would fix it.
+- `PHX_HOST` silently defaults to `example.com` in the production runtime config. If it is forgotten, live updates stop and answering still works. Raising an error, as `SECRET_KEY_BASE` does, would make it loud.
+- The generated admin settings controller crashes with a 500 on a direct POST with an invalid password (only for that admin's own request).
+- A close by time can leave an open voter or admin page showing "Open" until a reload. The server still refuses a late answer. The admin page also words a hand-closed poll as "Closed · closes <time>".
+- Admin pages: a double submit of the new-poll form can create two polls; forged LiveView events crash only the sender's own socket; the poll list has no paging and does not update live.
+- Percentages are rounded per option, so a poll's percentages can sum to 99 or 101.
+- Every 403 that goes through the error page now carries the "your browser did not send the cookie" text, including a cross-origin request for a script. A future 403 that is not about CSRF needs its own template.
+- The sign-in limiter answers 500 if it is down, treats any POST to the sign-in path as an attempt, and does not group IPv6 addresses by network.
+- `/health` takes 4 to 6 seconds to answer 503 when the database is down (it waits in the connection queue). That is fine for a readiness check.
+- Leftovers from the generator: the unused mailer (Swoosh) dependency and config, a nullable `hashed_password` column and an unused `sent_to` field (a change needs a migration), stale docstrings, and an `images` entry in the static paths whose folder is empty.
+
+**Server and delivery**
+- Access-log retention is about 7 days on paper (a daily roll at 00:00 and rolled files kept 120 hours). It has not been seen on a real server, and what happens if Caddy is stopped at 00:00 was not measured.
+- Stopping the three container units one at a time may not stop the stack: the pod unit restarts. Stop it through `open-poll-streams-pod.service`. This was not measured and the handover does not say it. There is no written procedure to restore a backup into production (the backup test restores into a scratch database).
+- `deploy.sh` runs without its lock if `flock` is missing, and a failing `podman tag` or `podman inspect` exits without the script's own message. Pulled images accumulate on the server. The backup script's retention pattern also matches dumps placed by hand.
+- The handover does not say how the service user gets read access to the copy of `deploy/server/` that root made.
+- `deploy.yml`'s header names only "required reviewers" as the gate. Restricting deployments of the `production` environment to the `main` branch is written in the header of `deploy.sh`, not in the workflow, and a workflow run from another branch can push an image tag.
+- The server's Podman version, its network and the real certificate have not been tried: no server exists yet.
+- The workflows have never run. Whether the runner's Docker Compose works through `podman compose`, the Podman API service the CI starts, bind-mount permissions, the database health check without a systemd user session, the push to the container registry and the SSH deploy can only be proven on GitHub.
+
+**Checks and the load-test tool**
+- The unit checks in `test-backup.sh` do not catch `NetworkAlias=` or a port published through `PodmanArgs=`; `test-proxy.sh` shares its compose project name with `smoke.sh`, so one tears down the other's stack.
+- The load test's host guard accepts `app` without checking what it resolves to (a resolver search domain could make it a different host). Its answer generator waits for each response, so a slow server lowers the offered rate; answers are numbered by when the response arrives, which matters above about 25 answers a second. The wrapper script's cleanup takes down the shared `open-poll-streams-local` project even if it never started anything, and `LOADTEST_RESET=1` removes the volume `smoke.sh` uses. The override is not visible in the report header.
+- Result file names stop at the minute, so two runs in the same minute overwrite each other.
+- The 10,000-viewer run has not been made; see the decision about the Podman machine's memory in the build report.
