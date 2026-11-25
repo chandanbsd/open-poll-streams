@@ -18,9 +18,12 @@
 {$SITE_ADDRESS} {
 	# Access logs, as JSON, in a file that rolls over at 10 MiB and compresses what it rolled.
 	# They hold visitors' IP addresses, so they are kept short: rolled files older than
-	# 7 days (168h) are deleted, and at most 30 are kept whatever their age. Caddy rolls by
-	# size only, never by time, so the file being written is not cut off at 7 days: with
-	# little traffic it can hold lines older than that until it reaches 10 MiB.
+	# 7 days (168h) are deleted, and at most 30 are kept whatever their age. This file rolls
+	# by size only, so the file being written is not cut off at 7 days: with little traffic
+	# it can hold lines older than that until it reaches 10 MiB. Caddy 2.11 also has
+	# time-based options (roll_at, roll_interval, roll_minutes), none of them set here. They
+	# roll on the first write after the boundary, not on a timer, so after a quiet spell old
+	# lines would stay in the active file until the next request.
 	# (Caddy redacts the Cookie and Set-Cookie headers in these logs by default.)
 	log {
 		output file /var/log/caddy/access.log {
