@@ -1,0 +1,141 @@
+# CI: the checks a pull request must pass.
+#
+# What it is: formatting, a warnings-as-errors compile, the tests and a Hex advisory audit of the
+# Phoenix app in app/. They run through the same Compose file and wrapper as local work
+# (deploy/dev/compose.yaml and deploy/dev/mix.sh), so CI and a laptop run the same commands.
+# Podman (rootless) is the engine. `podman compose` hands the work to a provider: on the GitHub-hosted
+# runner that is the Docker Compose 2.38.2 the runner image lists (no podman-compose is installed).
+#
+# Triggers: pull_request (every PR, whatever its base branch, so each PR of a stack is checked) and
+# workflow_dispatch (a manual run on a chosen branch).
+#
+# Settings and secrets it needs: none. It uses no secret and has read-only access to the repository.
+#
+# Runner facts it relies on, none proven until the first run on GitHub (the notes sit at the steps):
+# the Compose plugin is found as a provider, a Podman API socket can be started by hand, and the
+# database health check runs.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same PR or branch makes the older run pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # bash with -e and pipefail
+    shell: bash
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PODMAN_COMPOSE_WARNING_LOGS: "false"
+    steps:
+      # First, before anything else: is there a compose provider? The runner image installs Docker
+      # Compose only as a Docker CLI plugin, in /usr/libexec/docker/cli-plugins/, which is one of the
+      # places Podman 4.9.3 searches by default. If the default search finds nothing, try that exact
+      # path once. That is still the runner's Docker Compose, not another provider. If neither works
+      # the job stops here with a clear message.
+      - name: Check that podman compose has a provider
+        run: |
+          set -uo pipefail
+          plugin=/usr/libexec/docker/cli-plugins/docker-compose
+          podman --version
+          if podman compose version; then
+            exit 0
+          fi
+          echo "::warning::podman compose found no provider on its own; trying $plugin"
+          if [ -x "$plugin" ] && PODMAN_COMPOSE_PROVIDER="$plugin" podman compose version; then
+            echo "PODMAN_COMPOSE_PROVIDER=$plugin" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "::error::podman compose has no compose provider on this runner. The runner image is documented to have Docker Compose 2.38.2 as a CLI plugin and no podman-compose. Do not switch provider here: take the choice to the Software Engineer."
+          exit 1
+
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Diagnostic only, never fails. The first run on GitHub shows here which of the facts this
+      # workflow depends on hold: Podman's network backend (container names such as "db" must
+      # resolve), and whether a systemd user session exists (Podman 4.9 schedules container health
+      # checks as systemd user timers, and `up --wait` below waits for one).
+      - name: Show how this runner's Podman is set up
+        run: |
+          podman info --format 'rootless={{.Host.Security.Rootless}} cgroups={{.Host.CgroupManager}} network={{.Host.NetworkBackend}}' || true
+          echo "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>}"
+          echo "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-<unset>}"
+          systemctl --user is-system-running || true
+
+      # `podman compose` does not start a Podman API socket (Podman 4.9.3, cmd/podman/compose.go): it
+      # only points the provider at DOCKER_HOST, or at $XDG_RUNTIME_DIR/podman/podman.sock when that is
+      # unset. A runner may have no systemd user session to socket-activate it, so start the service
+      # directly, as the podman-system-service man page describes (an explicit unix URI, --time=0 for
+      # no timeout), under setsid with its output in a file so it outlives this step. A fixed path in
+      # the runner's temp folder keeps this independent of XDG_RUNTIME_DIR.
+      - name: Start the Podman API socket
+        run: |
+          set -euo pipefail
+          sock="$RUNNER_TEMP/podman.sock"
+          log="$RUNNER_TEMP/podman-service.log"
+          setsid podman system service --time=0 "unix://$sock" >"$log" 2>&1 </dev/null &
+          for _ in $(seq 1 30); do
+            if curl --silent --fail --unix-socket "$sock" http://localhost/_ping >/dev/null 2>&1; then
+              echo "DOCKER_HOST=unix://$sock" >> "$GITHUB_ENV"
+              echo "the Podman API answers on $sock"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::the Podman API did not answer on $sock within 30 seconds; its log follows"
+          cat "$log"
+          exit 1
+
+      # Podman 4.9 runs health checks from systemd user timers. Without one the database never reports
+      # healthy and --wait would sit until the timeout, so the step has its own shorter timeout.
+      - name: Start the development database
+        timeout-minutes: 10
+        run: podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml up -d --wait db
+
+      # The fresh checkout has no app/deps and the fresh volume has no Hex. `deps.get` installs Hex and
+      # rebar itself when Mix asks and stdin is closed (Mix then takes its default, yes), and the first
+      # mix run also builds the mix image. `local.hex --force` cannot do this job: inside this project it
+      # stops with "Could not find an SCM for dependency" until Hex exists.
+      - name: Fetch the dependencies
+        run: deploy/dev/mix.sh deps.get </dev/null
+
+      - name: Check formatting
+        run: deploy/dev/mix.sh format --check-formatted
+
+      - name: Compile with warnings as errors
+        run: deploy/dev/mix.sh compile --warnings-as-errors
+
+      - name: Run the tests
+        run: deploy/dev/mix.sh test
+
+      - name: Audit the dependencies for retired or vulnerable packages
+        run: deploy/dev/mix.sh hex.audit
+
+      # Only after a failure: what the containers were doing.
+      - name: Show the containers
+        if: failure()
+        run: |
+          podman ps --all || true
+          podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml logs --tail 40 db || true
+
+      # The runner is thrown away after the job, so this is tidiness and must not hide the real
+      # result: a failure here does not fail the job.
+      - name: Take the stack down
+        if: always()
+        run: podman compose --env-file deploy/dev/versions.env -f deploy/dev/compose.yaml down -v || true

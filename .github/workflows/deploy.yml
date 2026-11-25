@@ -1,0 +1,132 @@
+# Deploy: run deploy/server/deploy.sh on the server, over SSH, for one image tag.
+#
+# What it is: the manual, gated step that puts an image built by image.yml on the server. It connects
+# as the service user and runs the constant command ~/.local/bin/deploy.sh followed by the validated
+# tag. deploy.sh pulls ghcr.io/chandanbsd/open-poll-streams:<tag>, migrates, restarts the app and waits
+# for /health; its exit status (0 deployed, 1 failed, 2 bad usage) is this job's, except that 255 means
+# ssh itself failed. Rolling back is running this again with the earlier tag.
+#
+# Trigger: workflow_dispatch only, with the input image_tag (the git SHA that image.yml pushed).
+#
+# Settings and secrets it needs, all on the GitHub environment named production
+# (Settings > Environments > production):
+#   - Required reviewers on that environment: the manual gate. Without them anyone who can run
+#     workflows can deploy.
+#   - DEPLOY_HOST      the server's address or name, exactly as DEPLOY_HOST_KEY names it.
+#   - DEPLOY_USER      the service user (rootless Podman, lingering on) that deploy.sh runs as.
+#   - DEPLOY_SSH_KEY   the private key of a dedicated, passphrase-less deploy key whose public half is
+#                      in that user's ~/.ssh/authorized_keys.
+#   - DEPLOY_HOST_KEY  one known_hosts line for the server (for example the output of
+#                      `ssh-keyscan -t ed25519 <host>`), checked against the server's fingerprint by
+#                      another route. An ephemeral runner has no earlier connection to compare, so the
+#                      connection fails closed instead of accepting a new key.
+# The job fails early, naming the secret, if one is empty. The workflow has no token permissions: it
+# never reads the repository.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: The image tag to deploy, as image.yml pushed it (the git SHA); to roll back, the earlier one
+        required: true
+        type: string
+
+permissions: {}
+
+# One deploy at a time, and a running deploy is never cancelled.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # bash with -e and pipefail
+    shell: bash
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 15
+    steps:
+      # Before any secret is read or any connection is made. The rule is deploy.sh's own, as a regex:
+      # 1 to 128 characters from A-Z a-z 0-9 _ . -, not starting with . or -. The tag is passed in the
+      # environment and never written into the script, and the message does not print it (a value with
+      # a newline could otherwise forge a log command).
+      - name: Check the image tag
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          re='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+          if [[ ! "$IMAGE_TAG" =~ $re ]]; then
+            echo "::error::image_tag is not a valid image tag. Use 1 to 128 characters from A-Z a-z 0-9 _ . - and do not start with . or - (the value given has ${#IMAGE_TAG} characters)."
+            exit 1
+          fi
+          echo "image tag accepted"
+
+      # Names only: a value is never printed.
+      - name: Check that the deploy secrets are set
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_HOST_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::the secret $name is empty or missing on the production environment"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      # The key and the known_hosts line go into a folder only this user can read, as files of mode 600.
+      # ssh is told to read nothing else and to fail on an unknown or changed host key and on any
+      # prompt. The remote command is the constant path plus the tag checked above (only A-Z a-z 0-9 _ . -
+      # remain, so the remote shell has nothing to interpret). Never use set -x in this step.
+      - name: Deploy over SSH
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/deploy-ssh"
+          install -d -m 700 "$dir"
+          install -m 600 /dev/null "$dir/id"
+          install -m 600 /dev/null "$dir/known_hosts"
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > "$dir/id"
+          printf '%s\n' "$DEPLOY_HOST_KEY" | tr -d '\r' > "$dir/known_hosts"
+          # The tilde is for the remote shell to expand, so it is quoted here on purpose.
+          # shellcheck disable=SC2088
+          deploy_script='~/.local/bin/deploy.sh'
+          status=0
+          ssh \
+            -i "$dir/id" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=15 \
+            -o ServerAliveCountMax=4 \
+            -l "$DEPLOY_USER" \
+            -- "$DEPLOY_HOST" \
+            "$deploy_script $IMAGE_TAG" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::deploy.sh did not succeed: exit status $status (1 means the deploy failed, 2 bad usage, 255 that ssh itself failed)"
+          fi
+          exit "$status"
+
+      - name: Remove the SSH key and known_hosts
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/deploy-ssh"
