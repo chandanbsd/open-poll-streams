@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
-    <.live_title default="OpenPollStreams" suffix=" · Phoenix Framework" phx-no-format>{assigns[:page_title]}</.live_title>
+    <.live_title default="OpenPollStreams" phx-no-format>{assigns[:page_title]}</.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
     <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
     </script>
@@ -39,24 +39,18 @@
   </head>
   <body>
     <ul
-      :if={!assigns[:voter_page]}
+      :if={!assigns[:voter_page] && @current_scope}
       class="menu menu-horizontal w-full relative z-10 flex items-center gap-4 px-4 sm:px-6 lg:px-8 justify-end"
     >
-      <%= if @current_scope do %>
-        <li>
-          {@current_scope.admin.email}
-        </li>
-        <li>
-          <.link href={~p"/admins/settings"}>Settings</.link>
-        </li>
-        <li>
-          <.link href={~p"/admins/log-out"} method="delete">Log out</.link>
-        </li>
-      <% else %>
-        <li>
-          <.link href={~p"/admins/log-in"}>Log in</.link>
-        </li>
-      <% end %>
+      <li>
+        {@current_scope.admin.email}
+      </li>
+      <li>
+        <.link href={~p"/admins/settings"}>Settings</.link>
+      </li>
+      <li>
+        <.link href={~p"/admins/log-out"} method="delete">Log out</.link>
+      </li>
     </ul>
     {@inner_content}
   </body>
