@@ -273,17 +273,6 @@ if Code.ensure_loaded?(Mint.WebSocket) do
       end
     end
 
-    defp update_gaps(results) do
-      gaps = Enum.flat_map(results, &Report.gaps(&1.updates))
-
-      %{
-        count: length(gaps),
-        min: Enum.min(gaps, fn -> nil end),
-        max: Enum.max(gaps, fn -> nil end),
-        short: Enum.count(gaps, &(&1 < 500))
-      }
-    end
-
     defp map_size_total(reasons), do: reasons |> Map.values() |> Enum.sum()
 
     # Starts the answer workers and returns how many started. Without answers
@@ -399,9 +388,7 @@ if Code.ensure_loaded?(Mint.WebSocket) do
         sampled: length(sampled),
         lag_ms: Report.percentiles(all_lags, [50, 95, 99]),
         lag_missing: missing,
-        max_updates_in_one_second:
-          results |> Enum.map(&Report.max_in_one_second(&1.updates)) |> Enum.max(fn -> 0 end),
-        update_gaps: update_gaps(results),
+        pace: Report.pace(Enum.map(results, & &1.updates)),
         heartbeats: %{
           sent: results |> Enum.map(& &1.heartbeats.sent) |> Enum.sum(),
           acked: results |> Enum.map(& &1.heartbeats.acked) |> Enum.sum()

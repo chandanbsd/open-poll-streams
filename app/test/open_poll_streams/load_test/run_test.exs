@@ -282,7 +282,23 @@ defmodule OpenPollStreams.LoadTest.RunTest do
       assert output =~ "join failures: 0"
       assert output =~ "answers posted ok: #{stored}"
       assert output =~ "answers failed (not 2xx/3xx): 0"
-      assert output =~ "max totals updates one viewer got in any one second: 1"
+
+      # The test endpoint counts every 10 ms, so updates here are far closer
+      # than a second and the pace verdict is FAIL; what is checked is that the
+      # report's verdict agrees with its own numbers, whatever the timing.
+      [_, verdict] = Regex.run(~r/^update pace: (PASS|FAIL|n\/a)/m, output)
+
+      [_, shortest] =
+        Regex.run(~r/shortest gap between a viewer's consecutive updates: (\d+) ms/, output)
+
+      [_, short, viewers] =
+        Regex.run(~r/viewers with a gap shorter than 900 ms: (\d+) of (\d+)/, output)
+
+      assert viewers == "3"
+      assert String.to_integer(short) <= 3
+      assert verdict == if(short == "0", do: "PASS", else: "FAIL")
+      assert String.to_integer(shortest) < 900 == (short != "0")
+      refute output =~ "any one second"
       assert output =~ "#{stored} (3 viewers)"
       assert output =~ "a floor on trouble"
     end

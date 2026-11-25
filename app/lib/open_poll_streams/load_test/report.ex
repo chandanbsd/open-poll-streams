@@ -79,21 +79,6 @@ defmodule OpenPollStreams.LoadTest.Report do
   end
 
   @doc """
-  The most arrivals in one calendar second of the run: the arrivals are
-  millisecond offsets from the start of the run, and a second is
-  `floor(offset / 1000)`.
-  """
-  @spec max_in_one_second([integer]) :: non_neg_integer
-  def max_in_one_second([]), do: 0
-
-  def max_in_one_second(arrivals_ms) do
-    arrivals_ms
-    |> Enum.frequencies_by(&Integer.floor_div(&1, 1000))
-    |> Map.values()
-    |> Enum.max()
-  end
-
-  @doc """
   The gaps between a viewer's consecutive arrivals, in milliseconds, in order.
   A design that pushes at most once a second per poll shows gaps of about 1,000
   ms; a short gap means two updates reached the viewer together, and a long one
@@ -106,6 +91,56 @@ defmodule OpenPollStreams.LoadTest.Report do
     sorted
     |> Enum.zip(Enum.drop(sorted, 1))
     |> Enum.map(fn {earlier, later} -> later - earlier end)
+  end
+
+  # The tally interval is 1,000 ms; a gap under 900 ms (10 percent below it) is
+  # too short to be one update a second.
+  @pace_floor_ms 900
+
+  @doc "The shortest gap, in milliseconds, still counted as one update a second."
+  @spec pace_floor_ms() :: pos_integer
+  def pace_floor_ms, do: @pace_floor_ms
+
+  @doc """
+  Whether viewers got "at most about one totals update per second", judged by
+  the gaps between each viewer's own consecutive updates.
+
+  `arrivals_by_viewer` is one list of arrival offsets (milliseconds from the
+  start of the run) for each viewer. A calendar second of the run is no measure
+  of this: two updates 985 ms apart can fall in the same second and are on
+  pace, and two 20 ms apart can fall in different ones. The verdict is `:fail`
+  if any gap is shorter than `pace_floor_ms/0`, `:pass` if there are gaps and
+  none is, and `:none` when no viewer got two updates, so there is nothing to
+  judge. `viewers_short` counts the viewers that had any short gap, once each.
+  """
+  @spec pace([[integer]]) :: %{
+          verdict: :pass | :fail | :none,
+          gaps: non_neg_integer,
+          shortest: integer | nil,
+          longest: integer | nil,
+          viewers: non_neg_integer,
+          viewers_short: non_neg_integer
+        }
+  def pace(arrivals_by_viewer) do
+    per_viewer = Enum.map(arrivals_by_viewer, &gaps/1)
+    all = Enum.concat(per_viewer)
+    viewers_short = Enum.count(per_viewer, fn gaps -> Enum.any?(gaps, &(&1 < @pace_floor_ms)) end)
+
+    verdict =
+      cond do
+        all == [] -> :none
+        viewers_short > 0 -> :fail
+        true -> :pass
+      end
+
+    %{
+      verdict: verdict,
+      gaps: length(all),
+      shortest: Enum.min(all, fn -> nil end),
+      longest: Enum.max(all, fn -> nil end),
+      viewers: length(per_viewer),
+      viewers_short: viewers_short
+    }
   end
 
   @doc """
@@ -136,10 +171,12 @@ defmodule OpenPollStreams.LoadTest.Report do
         "update lag ms, saved answer to first sampled total at least N: " <>
           "p50 #{show(lag[50])}, p95 #{show(lag[95])}, p99 #{show(lag[99])}",
         "answers no sampled viewer ever showed: #{summary.lag_missing}",
-        "max totals updates one viewer got in any one second: #{summary.max_updates_in_one_second}",
-        "gaps between one viewer's consecutive updates ms: min #{show(summary.update_gaps.min)}, " <>
-          "max #{show(summary.update_gaps.max)}; shorter than 500 ms: " <>
-          "#{summary.update_gaps.short} of #{summary.update_gaps.count}",
+        "update pace: #{pace_verdict(summary.pace.verdict)}",
+        "  shortest gap between a viewer's consecutive updates: #{show(summary.pace.shortest)} ms, " <>
+          "longest #{show(summary.pace.longest)}, over #{summary.pace.gaps} gaps",
+        "  viewers with a gap shorter than #{@pace_floor_ms} ms: " <>
+          "#{summary.pace.viewers_short} of #{summary.pace.viewers} " <>
+          "(PASS means at most about one totals update per second per viewer)",
         "heartbeats sent: #{summary.heartbeats.sent}, acknowledged by the server: #{summary.heartbeats.acked}",
         "totals updates per viewer: min #{show(summary.updates_per_viewer.min)}, " <>
           "median #{show(summary.updates_per_viewer.median)}, max #{show(summary.updates_per_viewer.max)}",
@@ -165,6 +202,10 @@ defmodule OpenPollStreams.LoadTest.Report do
       "  #{show(total)} (#{viewers} #{if viewers == 1, do: "viewer", else: "viewers"})"
     end)
   end
+
+  defp pace_verdict(:pass), do: "PASS"
+  defp pace_verdict(:fail), do: "FAIL"
+  defp pace_verdict(:none), do: "n/a (no viewer got two updates)"
 
   defp show(nil), do: "n/a"
   defp show(value), do: to_string(value)
