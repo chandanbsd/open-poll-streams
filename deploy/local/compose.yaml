@@ -1,0 +1,80 @@
+name: open-poll-streams-local
+
+# The release image with its database, for a run on this machine. Start it with
+# SECRET_KEY_BASE set in the caller's environment (it is never written to a file):
+#
+#   SECRET_KEY_BASE="$(openssl rand -base64 48)" podman compose \
+#     --env-file deploy/dev/versions.env -f deploy/local/compose.yaml up -d --build
+
+services:
+  db:
+    image: docker.io/library/postgres:${POSTGRES_VERSION}
+    environment:
+      # Dev-only credentials: the database is reachable only on this compose network.
+      POSTGRES_PASSWORD: postgres
+      # The release's bin/migrate does not create the database, so the image does.
+      POSTGRES_DB: open_poll_streams_prod
+    volumes:
+      - local-db-data:/var/lib/postgresql
+    healthcheck:
+      # -h makes the check use TCP, which the image's temporary start-up server does not serve.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d open_poll_streams_prod"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: ../../app
+      dockerfile: Containerfile
+      # The Containerfile's own defaults match these; passing them keeps one source of truth.
+      args:
+        ELIXIR_VERSION: ${ELIXIR_VERSION}
+        OTP_VERSION: ${OTP_VERSION}
+        DEBIAN_VERSION: ${DEBIAN_VERSION}-slim
+    image: open-poll-streams:local
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      # Dev-only password, the same as the db service above.
+      DATABASE_URL: ecto://postgres:postgres@db/open_poll_streams_prod
+      PHX_HOST: localhost
+      PORT: "4000"
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE}
+      PHX_SERVER: "true"
+    # exec lets the release receive the stop signal instead of the shell.
+    command: ["sh", "-c", "bin/migrate && exec bin/server"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The load test of Task 16 runs here, against the app service.
+  loadtest:
+    profiles: ["loadtest"]
+    build:
+      context: ../dev
+      dockerfile: mix.Containerfile
+      args:
+        ELIXIR_VERSION: ${ELIXIR_VERSION}
+        OTP_VERSION: ${OTP_VERSION}
+        DEBIAN_VERSION: ${DEBIAN_VERSION}
+    image: localhost/open-poll-streams-local-loadtest:${ELIXIR_VERSION}-${OTP_VERSION}
+    entrypoint: ["mix"]
+    working_dir: /work
+    environment:
+      MIX_ENV: dev
+    volumes:
+      - ../../app:/work
+      - hex-cache:/root/.hex
+      - mix-cache:/root/.mix
+    depends_on:
+      - app
+
+volumes:
+  local-db-data:
+  hex-cache:
+  mix-cache:
