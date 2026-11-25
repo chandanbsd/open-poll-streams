@@ -20,7 +20,7 @@
 # to 5 are run from a copy of deploy/server/ on the server (a git checkout, or scp).
 #
 #  As root on the server (Podman 5 or newer with its rootless networking helper, passt; systemd;
-#  ports 80/tcp, 443/tcp and 443/udp open in the firewall):
+#  ports 80/tcp and 443/tcp open in the firewall; there is no HTTP/3, so 443/udp stays closed):
 #   1. useradd --create-home --shell /bin/bash poll && loginctl enable-linger poll
 #   2. install -m 644 99-open-poll-streams.conf /etc/sysctl.d/ && sysctl --system
 #

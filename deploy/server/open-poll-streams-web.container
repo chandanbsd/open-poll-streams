@@ -2,9 +2,9 @@
 #
 # Installed in ~/.config/containers/systemd/ of the service user. Quadlet generates
 # open-poll-streams-web.service from it. It joins the pod open-poll-streams
-# (open-poll-streams.pod), and the pod, not this unit, publishes ports 80, 443 and 443/udp (see
-# the pod file for why the pod keeps each visitor's address, and for the sysctl drop-in that lets
-# a rootless user publish them). Caddy reaches the app at 127.0.0.1:4000 inside the pod.
+# (open-poll-streams.pod), and the pod, not this unit, publishes ports 80 and 443, over TCP only
+# (see the pod file for why the pod keeps each visitor's address, why there is no HTTP/3, and for
+# the sysctl drop-in that lets a rootless user publish them). Caddy reaches the app at 127.0.0.1:4000 inside the pod.
 #
 # Caddy 2.11.9 is the version in deploy/dev/versions.env (CADDY_VERSION), and
 # deploy/server/test-backup.sh fails if the two differ. No AutoUpdate: image changes are made by

@@ -13,6 +13,14 @@
 	# Without it `caddy reload` does not work: after a change to this file, restart the unit
 	# (systemctl --user restart open-poll-streams-web.service).
 	admin off
+
+	# HTTP/1.1 and HTTP/2 only. HTTP/3 would need 443/udp, which the pod does not publish (see
+	# open-poll-streams.pod for why), and without this Caddy would still advertise it with an
+	# Alt-Svc header that browsers would try and fall back from. (trusted_proxies would also go
+	# in this block; it stays unset on purpose, see the site block below.)
+	servers {
+		protocols h1 h2
+	}
 }
 
 {$SITE_ADDRESS} {

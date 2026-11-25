@@ -86,10 +86,16 @@ expect "the web unit pins Caddy $caddy_version, as versions.env does" \
   "Image=docker.io/library/caddy:$caddy_version" \
   "$(grep '^Image=' "$server/open-poll-streams-web.container" || true)"
 
-# The three containers share one pod, and only the pod publishes ports (80, 443 and 443/udp):
-# no container unit sets PublishPort or Network, and all of them join the pod.
-expect "the pod publishes exactly 80, 443 and 443/udp" "80:80 443:443 443:443/udp" \
+# The three containers share one pod, and only the pod publishes ports (80 and 443, over TCP):
+# no container unit sets PublishPort or Network, and all of them join the pod. No UDP port: HTTP/3
+# would run over 443/udp, and pasta's address preservation was measured for TCP only.
+expect "the pod publishes exactly 80 and 443, over TCP" "80:80 443:443" \
   "$(sed -n 's/^PublishPort=//p' "$server/open-poll-streams.pod" | tr '\n' ' ' | sed 's/ $//')"
+if grep -Ev '^[[:space:]]*#' "$server"/*.pod "$server"/*.container | grep -Eqi '/udp|udp:'; then
+  fail "no unit publishes or names a UDP port"
+else
+  pass "no unit publishes or names a UDP port"
+fi
 expect "the pod's network is pasta, which keeps each visitor's address" "Network=pasta" \
   "$(grep '^Network=' "$server/open-poll-streams.pod" || true)"
 for unit in db app web; do
@@ -200,6 +206,9 @@ case "$keep_hours" in
     fi
     ;;
 esac
+# HTTP/3 needs 443/udp, which the pod does not publish; Caddy must not advertise it (Alt-Svc h3).
+expect "the Caddyfile serves HTTP/1.1 and HTTP/2 only (no HTTP/3)" "protocols h1 h2" \
+  "$(grep -E '^[[:space:]]*protocols[[:space:]]' "$server/Caddyfile" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
 # trusted_proxies would make Caddy keep (and append to) a client's X-Forwarded-For. Comments may mention it.
 if grep -Eq '^[^#]*trusted_proxies' "$server/Caddyfile"; then
   fail "the Caddyfile sets no trusted_proxies"

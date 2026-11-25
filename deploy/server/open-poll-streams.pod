@@ -17,6 +17,12 @@
 # the sign-ins made on the machine itself (which show the machine's own address, or pasta's
 # 169.254.1.2 when they use its network address).
 #
+# TCP only, on purpose: no 443/udp, so no HTTP/3 (QUIC). The address preservation above was
+# measured for TCP; nothing shows that pasta's UDP forwarding keeps a visitor's address too, and
+# if Caddy saw pasta's or the gateway's address on every QUIC connection, all those sign-ins would
+# share one limiter bucket and anyone could lock every admin out with 5 POSTs a minute. The
+# Caddyfile turns HTTP/3 off, so Caddy never advertises it (Alt-Svc) and browsers stay on TCP.
+#
 # Inside the pod the three containers reach each other on 127.0.0.1: Caddy proxies to the app on
 # 127.0.0.1:4000 and the app reaches PostgreSQL on 127.0.0.1:5432. Browsers only ever reach what
 # is published here, ports 80 and 443; the app, the database and Caddy's admin API (off) listen
@@ -28,8 +34,6 @@ PodName=open-poll-streams
 Network=pasta
 PublishPort=80:80
 PublishPort=443:443
-# HTTP/3
-PublishPort=443:443/udp
 
 [Service]
 # The generated pod service defaults to Restart=on-failure, which does not restart it when all
