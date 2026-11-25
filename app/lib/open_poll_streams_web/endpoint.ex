@@ -43,10 +43,18 @@ defmodule OpenPollStreamsWeb.Endpoint do
   # restores the scheme itself (config/prod.exs), and the web server passes the
   # Host header through unchanged.
   #
-  # Trust: the app container is never published to the network except to the web
-  # server container, and the web server sets x-forwarded-for itself. If the app
-  # were ever reachable directly, any client could send this header and pick the
-  # address the limit counts, so it must not be.
+  # Trust: Plug.RewriteOn takes the LEFTMOST entry of x-forwarded-for, and a
+  # client can write that entry. So the proxy in front must REPLACE the header
+  # with the address it saw, never append to it. Caddy does, as long as its
+  # trusted_proxies stays unset (deploy/server/Caddyfile; test-proxy.sh checks
+  # it). Anything in front of Caddy, such as a CDN or a load balancer, would
+  # reopen the hole: a client could choose the limiter bucket its sign-ins are
+  # counted in, or fill an admin's bucket and lock them out.
+  #
+  # The app is reached only through Caddy (the server's pod publishes ports 80
+  # and 443, which are Caddy's). force_ssl (config/prod.exs) skips the hosts
+  # "localhost" and "127.0.0.1" and the path /health; no visitor reaches the app
+  # with such a host, because Caddy's site block matches only the domain.
   plug :restore_client_address
 
   plug Phoenix.LiveDashboard.RequestLogger,
