@@ -16,9 +16,12 @@
 # safety dump must hold the changes (mode 600), the restore must work with a connection still
 # open, and restore.sh must refuse or fail safely (no argument, a missing, non-gzip, empty or
 # table-less dump, no confirmation, a failing safety dump, a failing stop, a swap that fails
-# midway). The systemd unit and the health check are stand-ins (stub systemctl and podman
-# healthcheck programs put first on PATH), so the order of stop, safety dump, restore and start
-# is checked here; the real units are tried in the Podman machine, not here.
+# midway), and that it takes the deploy lock, runs the migrations before it starts the app and
+# names the safety dump so backup.sh's retention never deletes it. The systemd unit, the health
+# check, the one-off migration and flock are stand-ins (stub programs put first on PATH), so the
+# order lock, stop, safety dump, restore, migrate and start is checked here; the real units and
+# a real flock(1) are tried in the Podman machine, not here (a host without flock prints SKIP for
+# the check that needs one).
 #
 # The scratch tables, the scratch database and the temp files are removed at the end, so the
 # dev database's data is left as found. The dev database container is left running, as it was
@@ -68,6 +71,12 @@ cleanup() {
 trap cleanup EXIT
 
 pass() { printf 'PASS  %s\n' "$1"; }
+skips=0
+# skip REASON: a check that could not run here. It is neither a pass nor a failure.
+skip() {
+  printf 'SKIP  %s\n' "$1"
+  skips=$((skips + 1))
+}
 fail() {
   printf 'FAIL  %s\n' "$1" >&2
   failures=$((failures + 1))
@@ -268,16 +277,40 @@ if grep -Eq 'PGPASSWORD|POSTGRES_PASSWORD' "$server/backup.sh"; then
 else
   pass "backup.sh never mentions the database password"
 fi
+# restore.sh must use what deploy.sh uses: the pod and the image of the running release, the one-off
+# migration command, and the deploy lock (a restore and a deploy must never run together).
+expect "restore.sh runs the migrations from the image deploy.sh deploys" \
+  "$(sed -n 's/^DEPLOYED_IMAGE=//p' "$server/deploy.sh")" "$(sed -n 's/^APP_IMAGE=//p' "$server/restore.sh")"
+expect "restore.sh migrates in the pod deploy.sh migrates in" \
+  "$(sed -n 's/^POD=//p' "$server/deploy.sh")" "$(sed -n 's/^POD=//p' "$server/restore.sh")"
+migrate_cmd='podman run --rm --pull=never --pod "$POD" --env-file "$APP_ENV_FILE"'
+if grep -Fq "$migrate_cmd" "$server/deploy.sh" && grep -Fq "$migrate_cmd" "$server/restore.sh" &&
+  grep -Fq '/app/bin/migrate' "$server/restore.sh"; then
+  pass "restore.sh runs the same one-off migration command as deploy.sh"
+else
+  fail "restore.sh runs the same one-off migration command as deploy.sh"
+fi
+if grep -Fq 'flock -n 9' "$server/deploy.sh" && grep -Fq 'flock -n 9' "$server/restore.sh" &&
+  grep -Fq '"$STATE_DIR/deploy.lock"' "$server/deploy.sh" && grep -Fq '"$STATE_DIR/deploy.lock"' "$server/restore.sh" &&
+  grep -Fq '.local/state/open-poll-streams' "$server/restore.sh"; then
+  pass "restore.sh takes the same lock file as deploy.sh (flock -n 9 on STATE_DIR/deploy.lock)"
+else
+  fail "restore.sh takes the same lock file as deploy.sh (flock -n 9 on STATE_DIR/deploy.lock)"
+fi
 if grep -Eq 'PGPASSWORD|POSTGRES_PASSWORD' "$server/restore.sh"; then
   fail "restore.sh never mentions the database password"
 else
   pass "restore.sh never mentions the database password"
 fi
-if grep -Ev '^[[:space:]]*#' "$server/restore.sh" | grep -Eq 'app\.env|db\.env|web\.env'; then
-  fail "restore.sh reads none of the containers' env files (psql uses the database container's own environment)"
+# psql runs with the database container's own environment, so restore.sh reads no db.env or web.env;
+# it reads app.env only for the migration, from the same place deploy.sh does.
+if grep -Ev '^[[:space:]]*#' "$server/restore.sh" | grep -Eq 'db\.env|web\.env'; then
+  fail "restore.sh reads neither db.env nor web.env (psql uses the database container's own environment)"
 else
-  pass "restore.sh reads none of the containers' env files (psql uses the database container's own environment)"
+  pass "restore.sh reads neither db.env nor web.env (psql uses the database container's own environment)"
 fi
+expect "restore.sh reads the app's env file (for the migration) where deploy.sh does" \
+  'APP_ENV_FILE="${APP_ENV_FILE:-$HOME/.config/open-poll-streams/app.env}"' "$(grep '^APP_ENV_FILE=' "$server/restore.sh" || true)"
 
 echo "== starting the dev database"
 db_started=1
@@ -459,6 +492,33 @@ if [ "${1:-}" = healthcheck ] && [ "${2:-}" = run ]; then
   [ "${STUB_HEALTH:-ok}" = ok ]
   exit $?
 fi
+if [ "${1:-}" = image ] && [ "${2:-}" = exists ]; then
+  echo "podman $*" >>"$STUB_LOG"
+  [ -z "${STUB_NO_IMAGE:-}" ]
+  exit $?
+fi
+if [ "${1:-}" = run ]; then
+  for a in "$@"; do
+    if [ "$a" = /app/bin/migrate ]; then
+      pod="" env="" image="" prev=""
+      for b in "$@"; do
+        [ "$prev" = --pod ] && pod="$b"
+        [ "$prev" = --env-file ] && env="$b"
+        [ "$b" = /app/bin/migrate ] && break
+        image="$b"
+        prev="$b"
+      done
+      rows="$("$REAL_PODMAN" exec "$STUB_DB" psql -U postgres -d postgres -qAt -c "select string_agg(v, ',' order by v) from restore_check" 2>&1 | tr '\n' ' ')"
+      echo "podman run migrate pod=$pod env=$env image=$image dumps=$(ls -1 "$STUB_BACKUP_DIR" | wc -l | tr -d ' ') rows=${rows% }" >>"$STUB_LOG"
+      if [ "${STUB_MIGRATE:-}" = fail ]; then
+        echo "the migration failed (stand-in)" >&2
+        exit 1
+      fi
+      echo "Migrations already up to date (stand-in)"
+      exit 0
+    fi
+  done
+fi
 if [ -n "${STUB_FAIL_RENAME:-}" ]; then
   args=("$@")
   for i in "${!args[@]}"; do
@@ -474,39 +534,59 @@ fi
 exec "$REAL_PODMAN" "$@"
 STUB
 chmod 755 "$stubs/systemctl" "$stubs/podman"
+# A stand-in flock, in a folder of its own that only some runs put on PATH: it logs the call and
+# fails when STUB_FLOCK=held, as flock -n does when another process holds the lock.
+stubs_flock="$rdir/stubs-flock"
+mkdir -p "$stubs_flock"
+cat >"$stubs_flock/flock" <<'STUB'
+#!/usr/bin/env bash
+echo "flock $*" >>"$STUB_LOG"
+[ "${STUB_FLOCK:-}" != held ]
+STUB
+chmod 755 "$stubs_flock/flock"
+restore_abs="$root/$server/restore.sh"
+# The app's env file for the migration (a stand-in migration never reads it, and it holds no secret).
+printf 'PHX_HOST=localhost\n' >"$rdir/app.env"
+chmod 600 "$rdir/app.env"
 
 # renv sets the environment of a restore.sh run: the dev container, a backup folder of its own,
 # no unit (APP_UNIT empty) unless a run says otherwise, and the stand-ins first on PATH.
 rr_status=0
-renv() {
-  env -u APP_UNIT -u HEALTH_TIMEOUT -u APP_CONTAINER -u STUB_FAIL -u STUB_HEALTH -u STUB_FAIL_RENAME \
-    PATH="$stubs:$PATH" REAL_PODMAN="$real_podman" STUB_LOG="$rdir/stub.log" STUB_DB="$db_container" \
-    STUB_BACKUP_DIR="$rdumps" DB_CONTAINER="$db_container" BACKUP_DIR="$rdumps" APP_UNIT= "$@"
-}
+renv_cmd=(env -u APP_UNIT -u HEALTH_TIMEOUT -u APP_CONTAINER -u STUB_FAIL -u STUB_HEALTH -u STUB_FAIL_RENAME
+  -u STUB_MIGRATE -u STUB_NO_IMAGE -u STUB_FLOCK -u POD -u APP_IMAGE
+  PATH="$stubs:$PATH" REAL_PODMAN="$real_podman" STUB_LOG="$rdir/stub.log" STUB_DB="$db_container"
+  STUB_BACKUP_DIR="$rdumps" DB_CONTAINER="$db_container" BACKUP_DIR="$rdumps" APP_UNIT=
+  STATE_DIR="$rdir/state" APP_ENV_FILE="$rdir/app.env")
+renv() { "${renv_cmd[@]}" "$@"; }
 # run_restore NAME [VAR=value ...] -- ARGS... runs restore.sh with no terminal on its input, the
-# output in $tmp/NAME.out and $tmp/NAME.err, the exit status in rr_status.
+# output in $tmp/NAME.out and $tmp/NAME.err, the exit status in rr_status. CWD=dir among the
+# assignments runs it from that folder (so a dump can be given by a relative path).
 run_restore() {
-  local name="$1"
+  local name="$1" run_cwd="$root"
   shift
-  local assigns=("RESTORE_TEST=1")
+  local assigns=("DB_CONTAINER=$db_container")
   while [ "$1" != "--" ]; do
-    assigns+=("$1")
+    case "$1" in
+      CWD=*) run_cwd="${1#CWD=}" ;;
+      *) assigns+=("$1") ;;
+    esac
     shift
   done
   shift
   rr_status=0
-  renv "${assigns[@]}" bash "$server/restore.sh" "$@" >"$tmp/$name.out" 2>"$tmp/$name.err" </dev/null || rr_status=$?
+  (cd "$run_cwd" && renv "${assigns[@]}" bash "$restore_abs" "$@") >"$tmp/$name.out" 2>"$tmp/$name.err" </dev/null || rr_status=$?
 }
-# run_restore_tty NAME ANSWER DUMP runs restore.sh with no --yes in a pseudo terminal, types ANSWER
-# when it asks for the database name, and keeps everything it printed in $tmp/NAME.out.
+# run_restore_tty NAME ANSWER DUMP [DIR] runs restore.sh with no --yes in a pseudo terminal (from
+# DIR when given), types ANSWER when it asks for the database name, and keeps everything it
+# printed in $tmp/NAME.out.
 run_restore_tty() {
-  local name="$1" answer="$2" dump_file="$3"
+  local name="$1" answer="$2" dump_file="$3" tty_cwd="${4:-$root}"
   rr_status=0
   python3 -I -c '
 import os, pty, select, subprocess, sys, time
-answer, cmd = sys.argv[1], sys.argv[2:]
+answer, cwd, cmd = sys.argv[1], sys.argv[2], sys.argv[3:]
 master, slave = pty.openpty()
-proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True, cwd=cwd)
 os.close(slave)
 out, sent, deadline = b"", False, time.time() + 120
 while time.time() < deadline:
@@ -526,10 +606,7 @@ while time.time() < deadline:
         break
 sys.stdout.buffer.write(out)
 sys.exit(proc.wait())
-' "$answer" env -u APP_UNIT -u STUB_FAIL -u STUB_FAIL_RENAME PATH="$stubs:$PATH" REAL_PODMAN="$real_podman" \
-    STUB_LOG="$rdir/stub.log" STUB_DB="$db_container" STUB_BACKUP_DIR="$rdumps" \
-    DB_CONTAINER="$db_container" BACKUP_DIR="$rdumps" APP_UNIT= \
-    bash "$server/restore.sh" "$dump_file" >"$tmp/$name.out" 2>&1 || rr_status=$?
+' "$answer" "$tty_cwd" "${renv_cmd[@]}" bash "$restore_abs" "$dump_file" >"$tmp/$name.out" 2>&1 || rr_status=$?
 }
 
 # data_state prints what the dev database holds, as one line, for the checks below.
@@ -584,8 +661,19 @@ grep -q 'not a valid gzip' "$tmp/plain.err" && pass "... and the message says so
 : | gzip -c >"$rdir/empty.sql.gz"
 run_restore empty -- "$rdir/empty.sql.gz" --yes ; expect "an empty dump (valid gzip, nothing inside): exit 1" 1 "$rr_status"
 grep -q 'empty once decompressed' "$tmp/empty.err" && pass "... and the message says so" || fail "... and the message says so"
+# A dump whose name starts with a dash must not be taken for an option by gzip: a valid dump named
+# -dash.sql.gz gets past the file checks and stops at the missing confirmation (no --yes, no terminal).
+cp "$source_dump" "$rdir/-dash.sql.gz"
+run_restore dash CWD="$rdir" -- -dash.sql.gz ; expect "a valid dump named -dash.sql.gz is read as a file, not an option (stops at the missing confirmation: exit 2)" 2 "$rr_status"
+grep -q 'no confirmation' "$tmp/dash.err" && pass "... and the message says so" || fail "... and the message says so (stderr: '$(head -n 2 "$tmp/dash.err")')"
 cp "$source_dump" "$rdir/wrong-name.sql"
 run_restore badname -- "$rdir/wrong-name.sql" --yes ; expect "a file not ending in .sql.gz: exit 1" 1 "$rr_status"
+run_restore noenv APP_UNIT=open-poll-streams-app.service APP_ENV_FILE="$rdir/no-such.env" -- "$source_dump" --yes
+expect "a unit but no app env file for the migration: exit 1" 1 "$rr_status"
+grep -q 'Nothing was changed' "$tmp/noenv.err" && pass "... and the message says nothing was changed" || fail "... and the message says nothing was changed"
+run_restore noimage APP_UNIT=open-poll-streams-app.service STUB_NO_IMAGE=1 -- "$source_dump" --yes
+expect "a unit but no deployed image to migrate with: exit 1" 1 "$rr_status"
+grep -q 'Nothing was changed' "$tmp/noimage.err" && pass "... and the message says nothing was changed" || fail "... and the message says nothing was changed"
 run_restore noconfirm -- "$source_dump" ; expect "no --yes and no terminal: exit 2 (no confirmation)" 2 "$rr_status"
 grep -q 'no confirmation' "$tmp/noconfirm.err" && pass "... and the message says so" || fail "... and the message says so"
 run_restore nocontainer DB_CONTAINER=open-poll-streams-no-such-container -- "$source_dump" --yes
@@ -599,6 +687,13 @@ printf 'create table x (;\n' | gzip -c >"$rdir/broken.sql.gz"
 run_restore broken APP_UNIT=open-poll-streams-app.service -- "$rdir/broken.sql.gz" --yes
 expect "a dump with a SQL error in it: exit 1" 1 "$rr_status"
 grep -q 'Nothing was changed' "$tmp/broken.err" && pass "... and the message says nothing was changed" || fail "... and the message says nothing was changed"
+if command -v flock >/dev/null 2>&1; then
+  [ -e "$rdir/state/deploy.lock" ] && pass "restore.sh took the deploy lock (the lock file exists in STATE_DIR)" || fail "restore.sh took the deploy lock (the lock file exists in STATE_DIR)"
+else
+  grep -q 'WARNING.*no protection against a concurrent deploy' "$tmp/broken.err" &&
+    pass "without flock, restore.sh warns loudly that nothing protects it from a concurrent deploy" ||
+    fail "without flock, restore.sh warns loudly that nothing protects it from a concurrent deploy (stderr: '$(head -n 3 "$tmp/broken.err")')"
+fi
 expect "none of those refusals changed the data" "$changed_state" "$(data_state)"
 expect "... and the scratch database was not left behind" 0 \
   "$(psql_db postgres -c "select count(*) from pg_database where datname = 'postgres_restoring'")"
@@ -616,6 +711,38 @@ expect "a terminal and the wrong name typed: exit 1" 1 "$rr_status"
 grep -q 'Type the database name (postgres)' "$tmp/tty-wrong.out" && pass "... after it asked for the database name" || fail "... after it asked for the database name"
 expect "... and the data is as it was" "$changed_state" "$(data_state)"
 
+# --- the deploy lock: held by someone else, restore.sh refuses before touching anything
+echo "== restore: the deploy lock"
+dumps_before_lock="$(ls -1 "$rdumps" | wc -l | tr -d ' ')"
+: >"$rdir/stub.log"
+run_restore lockheld APP_UNIT=open-poll-streams-app.service PATH="$stubs_flock:$stubs:$PATH" STUB_FLOCK=held -- "$source_dump" --yes
+expect "with the deploy lock held (stand-in flock fails): exit 1" 1 "$rr_status"
+grep -q 'a deploy or another restore is running' "$tmp/lockheld.err" && pass "... and the message says a deploy or another restore is running" || fail "... and the message says a deploy or another restore is running (stderr: '$(head -n 2 "$tmp/lockheld.err")')"
+grep -q 'flock -n 9' "$rdir/stub.log" && pass "... after it asked flock -n for the lock on file descriptor 9" || fail "... after it asked flock -n for the lock on file descriptor 9"
+if grep -q 'systemctl --user stop' "$rdir/stub.log"; then fail "... and the app unit was not touched"; else pass "... and the app unit was not touched"; fi
+expect "... and no safety dump was made" "$dumps_before_lock" "$(ls -1 "$rdumps" | wc -l | tr -d ' ')"
+expect "... and the data is as it was" "$changed_state" "$(data_state)"
+expect "... and no scratch database is left" 0 "$(psql_db postgres -c "select count(*) from pg_database where datname = 'postgres_restoring'")"
+: >"$rdir/stub.log"
+if command -v flock >/dev/null 2>&1; then
+  mkdir -p "$rdir/state"
+  flock "$rdir/state/deploy.lock" sleep 8 &
+  lock_pid=$!
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    flock -n "$rdir/state/deploy.lock" true 2>/dev/null || break
+    sleep 0.2
+  done
+  run_restore reallock APP_UNIT=open-poll-streams-app.service -- "$source_dump" --yes
+  expect "with the deploy lock held by a real flock(1): exit 1" 1 "$rr_status"
+  grep -q 'a deploy or another restore is running' "$tmp/reallock.err" && pass "... and the message says a deploy or another restore is running" || fail "... and the message says a deploy or another restore is running"
+  if grep -q 'systemctl --user stop' "$rdir/stub.log"; then fail "... and the app unit was not touched"; else pass "... and the app unit was not touched"; fi
+  expect "... and the data is as it was" "$changed_state" "$(data_state)"
+  wait "$lock_pid" 2>/dev/null || true
+else
+  skip "a lock held by a real flock(1) refuses restore.sh: flock is not installed on this host (the Podman machine has it, and the real-unit run covers this check)"
+fi
+: >"$rdir/stub.log"
+
 # --- a safety dump that fails leaves the database as it is
 echo "== restore: a failing safety dump"
 : >"$rdir/not-a-dir"
@@ -630,6 +757,8 @@ grep -q 'STOPPED' "$tmp/nosafety.err" && grep -q 'systemctl --user start open-po
 : >"$rdir/stub.log"
 run_restore nostop APP_UNIT=open-poll-streams-app.service STUB_FAIL=stop -- "$source_dump" --yes
 expect "a unit that cannot be stopped: exit 1" 1 "$rr_status"
+grep -q 'may still be running' "$tmp/nostop.err" && pass "... and the message says the app may still be running" || fail "... and the message says the app may still be running"
+grep -q 'is STOPPED' "$tmp/nostop.err" && fail "... and it does not claim the app is stopped" || pass "... and it does not claim the app is stopped"
 expect "... and the database was NOT replaced" "$changed_state" "$(data_state)"
 : >"$rdir/stub.log"
 
@@ -644,7 +773,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 expect "a connection from another client is open before the restore" 1 \
   "$(psql_db postgres -c "select count(*) from pg_stat_activity where application_name = 'restore-test-conn'")"
-run_restore main APP_UNIT=open-poll-streams-app.service -- "$source_dump" --yes
+run_restore main APP_UNIT=open-poll-streams-app.service PATH="$stubs_flock:$stubs:$PATH" -- "$source_dump" --yes
 expect "restore.sh --yes exits 0" 0 "$rr_status"
 [ "$rr_status" = 0 ] || sed 's/^/    /' "$tmp/main.err" "$tmp/main.out" >&2
 expect "the original data is back, and every change is gone" "$original_state" "$(data_state)"
@@ -665,6 +794,12 @@ else
   fail "restore.sh printed the safety dump's path, and it is a valid gzip file (got '$main_safety')"
 fi
 expect "the safety dump is in BACKUP_DIR" "$rdumps" "$(dirname "${main_safety:-none}")"
+if printf '%s' "$(basename "${main_safety:-none}")" | grep -Eq '^pre-restore-open-poll-streams-[0-9]{8}T[0-9]{6}Z\.sql\.gz$'; then
+  pass "the safety dump is named pre-restore-open-poll-streams-<UTC time>.sql.gz, outside backup.sh's retention pattern"
+else
+  fail "the safety dump is named pre-restore-open-poll-streams-<UTC time>.sql.gz, outside backup.sh's retention pattern (got '$(basename "${main_safety:-none}")')"
+fi
+expect "no dump named like backup.sh's own is left over from the safety dump" 8 "$(ls -1 "$rdumps" | grep -c '^open-poll-streams-')"
 expect "the safety dump is readable by its owner only (mode 600)" 600 "$(file_mode "${main_safety:-none}")"
 if [ -n "$main_safety" ] && gzip -dc "$main_safety" | grep -q "changed-$marker" &&
   gzip -dc "$main_safety" | grep -q 'restore_extra'; then
@@ -683,6 +818,22 @@ expect "the folder holds the earlier dumps and the safety dump, and nothing else
 if [ "$(grep -c . "$rdir/stub.log")" -ge 5 ]; then
   stop_line="$(grep 'systemctl --user stop' "$rdir/stub.log" || true)"
   start_line="$(grep 'systemctl --user start' "$rdir/stub.log" || true)"
+  migrate_line="$(grep 'podman run migrate' "$rdir/stub.log" || true)"
+  line_of() { grep -n "$1" "$rdir/stub.log" | head -n 1 | cut -d: -f1 || true; }
+  flock_at="$(line_of 'flock -n 9')"; stop_at="$(line_of 'systemctl --user stop')"
+  migrate_at="$(line_of 'podman run migrate')"; start_at="$(line_of 'systemctl --user start')"
+  health_at="$(line_of 'podman healthcheck run')"
+  if [ -n "$flock_at" ] && [ -n "$stop_at" ] && [ -n "$migrate_at" ] && [ -n "$start_at" ] && [ -n "$health_at" ] &&
+    [ "$flock_at" -lt "$stop_at" ] && [ "$stop_at" -lt "$migrate_at" ] && [ "$migrate_at" -lt "$start_at" ] && [ "$start_at" -lt "$health_at" ]; then
+    pass "the order is: lock, stop the unit, migrate, start the unit, wait for health"
+  else
+    fail "the order is: lock, stop the unit, migrate, start the unit, wait for health (line numbers in the log: flock '$flock_at', stop '$stop_at', migrate '$migrate_at', start '$start_at', health '$health_at')"
+  fi
+  case "$migrate_line" in
+    "podman run migrate pod=open-poll-streams env=$rdir/app.env image=localhost/open-poll-streams:deployed dumps=9 rows=original-$marker")
+      pass "the migration ran in the pod, with the app's env file and the deployed image, after the safety dump and when the original data was already back" ;;
+    *) fail "the migration ran in the pod, with the app's env file and the deployed image, after the safety dump and when the original data was already back (log: '$migrate_line')" ;;
+  esac
   case "$stop_line" in
     *"open-poll-streams-app.service dumps=8") pass "the app unit was stopped first, before any safety dump existed" ;;
     *) fail "the app unit was stopped first, before any safety dump existed (log: '$stop_line')" ;;
@@ -697,8 +848,9 @@ fi
 grep -q 'podman healthcheck run open-poll-streams-app' "$rdir/stub.log" && pass "... and its health check was waited for" || fail "... and its health check was waited for"
 last_line="$(tail -n 1 "$tmp/main.out")"
 case "$last_line" in
-  *"restored $source_dump into the database \"postgres\""*"is running and healthy"*"$main_safety") pass "the last line says what was restored and where the safety dump is" ;;
-  *) fail "the last line says what was restored and where the safety dump is ('$last_line')" ;;
+  *"restored $source_dump into the database \"postgres\""*"migrations"*"were run"*"is running and healthy"*"$main_safety"*"copy it off the server"*"newer schema"*)
+    pass "the last line says what was restored, that the migrations were run, where the safety dump is and to copy it off the server, and that a newer schema is not migrated down" ;;
+  *) fail "the last line says what was restored, that the migrations were run, where the safety dump is and to copy it off the server, and that a newer schema is not migrated down ('$last_line')" ;;
 esac
 if grep -qi 'password' "$tmp/main.out" "$tmp/main.err"; then
   fail "nothing printed mentions a password"
@@ -710,13 +862,18 @@ fi
 # --- the same at a terminal, with the right name, and no unit
 echo "== restore: the right name typed, no unit"
 change_data
-run_restore_tty tty-right "postgres" "$source_dump"
-expect "a terminal and the right name typed: exit 0" 0 "$rr_status"
+run_restore_tty tty-right "postgres" "$(basename "$source_dump")" "$rsource"
+expect "a terminal and the right name typed, the dump given by a relative path: exit 0" 0 "$rr_status"
 expect "... and the original data is back" "$original_state" "$(data_state)"
 tty_last="$(grep 'restored ' "$tmp/tty-right.out" | tail -n 1 | tr -d '\r' || true)"
 case "$tty_last" in
-  *"no unit was touched"*) pass "... and, with APP_UNIT empty, no unit was touched" ;;
-  *) fail "... and, with APP_UNIT empty, no unit was touched ('$tty_last')" ;;
+  *"migrations were NOT run"*"no unit was touched"*) pass "... and, with APP_UNIT empty, no unit was touched and the migrations were not run, which it says" ;;
+  *) fail "... and, with APP_UNIT empty, no unit was touched and the migrations were not run, which it says ('$tty_last')" ;;
+esac
+tty_dump="$(cd "$rsource" && pwd -P)/$(basename "$source_dump")"
+case "$tty_last" in
+  *"restored $tty_dump into"*) pass "... and the dump is named by its absolute path in the last line" ;;
+  *) fail "... and the dump is named by its absolute path in the last line ('$tty_last')" ;;
 esac
 [ ! -s "$rdir/stub.log" ] && pass "... (the stand-in systemctl was never called)" || fail "... (the stand-in systemctl was never called)"
 
@@ -728,6 +885,18 @@ expect "an app that never answers its health check: exit 1" 1 "$rr_status"
 expect "... and the database WAS restored" "$original_state" "$(data_state)"
 grep -q 'WAS restored, but the app did not become healthy' "$tmp/unhealthy.err" && pass "... and the message says so" || fail "... and the message says so"
 grep -q 'To put that back instead' "$tmp/unhealthy.err" && pass "... with the command to put the previous database back" || fail "... with the command to put the previous database back"
+: >"$rdir/stub.log"
+
+# --- the migration fails: the database is restored, the app stays stopped, and the message says so
+echo "== restore: a migration that fails"
+change_data
+run_restore migfail APP_UNIT=open-poll-streams-app.service STUB_MIGRATE=fail -- "$source_dump" --yes
+expect "a migration that fails: exit 1" 1 "$rr_status"
+expect "... and the database WAS restored" "$original_state" "$(data_state)"
+grep -q 'WAS restored, but the migration failed' "$tmp/migfail.err" && pass "... and the message says so" || fail "... and the message says so (stderr: '$(tail -n 8 "$tmp/migfail.err")')"
+grep -q 'To put that back instead: .*pre-restore-open-poll-streams-' "$tmp/migfail.err" && pass "... with the command to put the previous database back, naming the pre-restore file" || fail "... with the command to put the previous database back, naming the pre-restore file"
+grep -q 'systemctl --user start' "$rdir/stub.log" && fail "... and the app unit was NOT started" || pass "... and the app unit was NOT started"
+grep -q 'systemctl --user start open-poll-streams-app.service' "$tmp/migfail.err" && pass "... and it says how to start it once the migration is fixed" || fail "... and it says how to start it once the migration is fixed"
 : >"$rdir/stub.log"
 
 # --- the swap fails after the old database is gone: loud, no app start, and the printed command works
@@ -755,8 +924,25 @@ expect "... and that command exits 0" 0 "$put_back_status"
 expect "... and puts the data of the moment before the failed restore back" "$changed_state" "$(data_state)"
 psql_db postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'restore-test-conn'" >/dev/null 2>&1 || true
 
+# --- the nightly retention never deletes a safety dump
+echo "== restore: the retention of backup.sh and the safety dumps"
+pre_before="$(ls -1 "$rdumps" | grep -c '^pre-restore-open-poll-streams-' || true)"
+if [ "$pre_before" -ge 3 ]; then
+  pass "the backup folder holds $pre_before pre-restore safety dumps from the runs above"
+else
+  fail "the backup folder holds at least 3 pre-restore safety dumps from the runs above (found $pre_before)"
+fi
+status="$(run_backup "$tmp/err" DB_CONTAINER="$db_container" BACKUP_DIR="$rdumps" BACKUP_KEEP=1 BACKUP_COPY_COMMAND=true)"
+expect "backup.sh with BACKUP_KEEP=1 runs" 0 "$status"
+expect "... and the retention deleted every older open-poll-streams-* dump but the newest" 1 "$(ls -1 "$rdumps" | grep -c '^open-poll-streams-')"
+expect "... and deleted no pre-restore safety dump" "$pre_before" "$(ls -1 "$rdumps" | grep -c '^pre-restore-open-poll-streams-')"
+
 if [ "$failures" -ne 0 ]; then
   echo "== $failures check(s) FAILED" >&2
   exit 1
 fi
-echo "== all checks passed"
+if [ "$skips" -ne 0 ]; then
+  echo "== all checks passed ($skips skipped, see the SKIP lines)"
+else
+  echo "== all checks passed"
+fi
