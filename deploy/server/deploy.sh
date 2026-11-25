@@ -45,7 +45,7 @@
 #        ~/.config/containers/systemd/
 #      cp Caddyfile ~/.config/open-poll-streams/
 #      cp pg-backup.service pg-backup.timer ~/.config/systemd/user/
-#      install -m 755 backup.sh deploy.sh ~/.local/bin/
+#      install -m 755 backup.sh deploy.sh restore.sh ~/.local/bin/
 #   5. for f in db app web backup; do
 #        install -m 600 $f.env.example ~/.config/open-poll-streams/$f.env; done
 #      then put real values in the four files (backup.env holds the backup copy command). The

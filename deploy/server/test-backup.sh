@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Local check of deploy/server/backup.sh against the dev database (no server needed).
+# Local check of deploy/server/backup.sh and restore.sh against the dev database (no server
+# needed).
 #
 #   bash deploy/server/test-backup.sh
 #
@@ -8,9 +9,20 @@
 # the row back. It also checks the failure paths (no copy command, a failing copy
 # command, a missing container, a bad BACKUP_KEEP), the retention, `bash -n` on
 # every script in deploy/server/, and that the image versions in the Quadlet units
-# match deploy/dev/versions.env. The scratch table, the scratch database and the
-# temp files are removed at the end, so the dev database's data is left as found.
-# The dev database container is left running, as it was found or started.
+# match deploy/dev/versions.env.
+#
+# The restore section backs the dev container's default database ("postgres") up, changes it,
+# and runs restore.sh on the dump: the original data must be back and the changes gone, the
+# safety dump must hold the changes (mode 600), the restore must work with a connection still
+# open, and restore.sh must refuse or fail safely (no argument, a missing, non-gzip, empty or
+# table-less dump, no confirmation, a failing safety dump, a failing stop, a swap that fails
+# midway). The systemd unit and the health check are stand-ins (stub systemctl and podman
+# healthcheck programs put first on PATH), so the order of stop, safety dump, restore and start
+# is checked here; the real units are tried in the Podman machine, not here.
+#
+# The scratch tables, the scratch database and the temp files are removed at the end, so the
+# dev database's data is left as found. The dev database container is left running, as it was
+# found or started. Needs python3 (a pseudo terminal for the confirmation prompt).
 # Exits 0 only if every check passes.
 set -euo pipefail
 
@@ -38,10 +50,17 @@ psql_db() {
 cleanup() {
   local status=$?
   if [ "$db_started" = 1 ]; then
-    psql_db postgres -c 'drop database if exists scratch_restore' >/dev/null ||
-      echo "warning: could not drop the scratch_restore database" >&2
-    psql_db postgres -c 'drop table if exists backup_check' >/dev/null ||
-      echo "warning: could not drop the backup_check table" >&2
+    # A restore test that went wrong may have left the default database missing: make it again
+    # (it only holds this test's scratch tables).
+    if [ "$(psql_db template1 -c "select count(*) from pg_database where datname = 'postgres'" 2>/dev/null || true)" = 0 ]; then
+      psql_db template1 -c 'create database postgres' >/dev/null ||
+        echo "warning: the dev database 'postgres' is missing and could not be created again" >&2
+    fi
+    psql_db postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'restore-test-conn'" >/dev/null 2>&1 || true
+    psql_db postgres -c 'drop database if exists scratch_restore' -c 'drop database if exists postgres_restoring' >/dev/null ||
+      echo "warning: could not drop the scratch databases" >&2
+    psql_db postgres -c 'drop table if exists backup_check, restore_check, restore_extra' >/dev/null ||
+      echo "warning: could not drop the scratch tables" >&2
   fi
   rm -rf "$tmp"
   exit "$status"
@@ -67,6 +86,15 @@ echo "== static checks"
 
 [ -f "$server/backup.sh" ] || die "backup.sh exists ($server/backup.sh is missing)"
 pass "backup.sh exists"
+[ -f "$server/restore.sh" ] || die "restore.sh exists ($server/restore.sh is missing)"
+pass "restore.sh exists"
+if [ -x "$server/restore.sh" ]; then
+  pass "restore.sh is executable"
+else
+  fail "restore.sh is executable"
+fi
+expect "restore.sh stops at the first error" "set -euo pipefail" \
+  "$(grep -E '^set -[a-z]+' "$server/restore.sh" | head -n 1 || true)"
 
 for script in "$server"/*.sh; do
   if bash -n "$script" 2>"$tmp/syntax"; then
@@ -240,6 +268,16 @@ if grep -Eq 'PGPASSWORD|POSTGRES_PASSWORD' "$server/backup.sh"; then
 else
   pass "backup.sh never mentions the database password"
 fi
+if grep -Eq 'PGPASSWORD|POSTGRES_PASSWORD' "$server/restore.sh"; then
+  fail "restore.sh never mentions the database password"
+else
+  pass "restore.sh never mentions the database password"
+fi
+if grep -Ev '^[[:space:]]*#' "$server/restore.sh" | grep -Eq 'app\.env|db\.env|web\.env'; then
+  fail "restore.sh reads none of the containers' env files (psql uses the database container's own environment)"
+else
+  pass "restore.sh reads none of the containers' env files (psql uses the database container's own environment)"
+fi
 
 echo "== starting the dev database"
 db_started=1
@@ -376,6 +414,346 @@ done
 expect "five backups with BACKUP_KEEP=3 leave three dumps" 3 "$(ls -1 "$keep_dir" | wc -l | tr -d ' ')"
 expect "... and they are the three newest" \
   "$(printf '%s\n' $made | tail -n 3 | tr '\n' ' ')" "$(ls -1 "$keep_dir" | tr '\n' ' ')"
+
+echo "== restore"
+command -v python3 >/dev/null 2>&1 || die "python3 is needed for the confirmation prompt check (a pseudo terminal)"
+rdir="$tmp/restore"
+rdumps="$rdir/dumps"
+rsource="$rdir/source"
+stubs="$rdir/stubs"
+mkdir -p "$rdumps" "$rsource" "$stubs"
+real_podman="$(command -v podman)"
+: >"$rdir/stub.log"
+
+# Stand-ins for the two programs that need a real server: systemctl (logs each call, and records
+# what the backup folder and the data looked like when the unit was stopped and started) and
+# `podman healthcheck run` (answers STUB_HEALTH). Every other podman call goes to the real one.
+# STUB_FAIL=stop|start makes that systemctl call fail; STUB_FAIL_RENAME=1 makes the swap fail
+# after the old database was dropped, which is the worst place for it to fail.
+cat >"$stubs/systemctl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *"--user show-environment"* | *"--user cat "* | *"--user reset-failed "*)
+    echo "systemctl $*" >>"$STUB_LOG"
+    exit 0
+    ;;
+  *"--user stop "*)
+    echo "systemctl $* dumps=$(ls -1 "$STUB_BACKUP_DIR" | wc -l | tr -d ' ')" >>"$STUB_LOG"
+    [ "${STUB_FAIL:-}" != stop ] || exit 1
+    exit 0
+    ;;
+  *"--user start "*)
+    rows="$("$REAL_PODMAN" exec "$STUB_DB" psql -U postgres -d postgres -qAt -c "select string_agg(v, ',' order by v) from restore_check" 2>&1 | tr '\n' ' ')"
+    echo "systemctl $* dumps=$(ls -1 "$STUB_BACKUP_DIR" | wc -l | tr -d ' ') rows=${rows% }" >>"$STUB_LOG"
+    [ "${STUB_FAIL:-}" != start ] || exit 1
+    exit 0
+    ;;
+esac
+echo "systemctl $* (unexpected)" >>"$STUB_LOG"
+exit 1
+STUB
+cat >"$stubs/podman" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-}" = healthcheck ] && [ "${2:-}" = run ]; then
+  echo "podman $*" >>"$STUB_LOG"
+  [ "${STUB_HEALTH:-ok}" = ok ]
+  exit $?
+fi
+if [ -n "${STUB_FAIL_RENAME:-}" ]; then
+  args=("$@")
+  for i in "${!args[@]}"; do
+    case "${args[$i]}" in
+      *"RENAME TO"*)
+        echo "podman exec ... (the RENAME is made to fail)" >>"$STUB_LOG"
+        "$REAL_PODMAN" "${args[@]:0:$((i - 1))}" "${args[@]:$((i + 1))}"
+        exit 1
+        ;;
+    esac
+  done
+fi
+exec "$REAL_PODMAN" "$@"
+STUB
+chmod 755 "$stubs/systemctl" "$stubs/podman"
+
+# renv sets the environment of a restore.sh run: the dev container, a backup folder of its own,
+# no unit (APP_UNIT empty) unless a run says otherwise, and the stand-ins first on PATH.
+rr_status=0
+renv() {
+  env -u APP_UNIT -u HEALTH_TIMEOUT -u APP_CONTAINER -u STUB_FAIL -u STUB_HEALTH -u STUB_FAIL_RENAME \
+    PATH="$stubs:$PATH" REAL_PODMAN="$real_podman" STUB_LOG="$rdir/stub.log" STUB_DB="$db_container" \
+    STUB_BACKUP_DIR="$rdumps" DB_CONTAINER="$db_container" BACKUP_DIR="$rdumps" APP_UNIT= "$@"
+}
+# run_restore NAME [VAR=value ...] -- ARGS... runs restore.sh with no terminal on its input, the
+# output in $tmp/NAME.out and $tmp/NAME.err, the exit status in rr_status.
+run_restore() {
+  local name="$1"
+  shift
+  local assigns=("RESTORE_TEST=1")
+  while [ "$1" != "--" ]; do
+    assigns+=("$1")
+    shift
+  done
+  shift
+  rr_status=0
+  renv "${assigns[@]}" bash "$server/restore.sh" "$@" >"$tmp/$name.out" 2>"$tmp/$name.err" </dev/null || rr_status=$?
+}
+# run_restore_tty NAME ANSWER DUMP runs restore.sh with no --yes in a pseudo terminal, types ANSWER
+# when it asks for the database name, and keeps everything it printed in $tmp/NAME.out.
+run_restore_tty() {
+  local name="$1" answer="$2" dump_file="$3"
+  rr_status=0
+  python3 -I -c '
+import os, pty, select, subprocess, sys, time
+answer, cmd = sys.argv[1], sys.argv[2:]
+master, slave = pty.openpty()
+proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+os.close(slave)
+out, sent, deadline = b"", False, time.time() + 120
+while time.time() < deadline:
+    ready, _, _ = select.select([master], [], [], 0.5)
+    if ready:
+        try:
+            data = os.read(master, 4096)
+        except OSError:
+            break
+        if not data:
+            break
+        out += data
+        if not sent and b"to continue:" in out:
+            os.write(master, (answer + "\n").encode())
+            sent = True
+    elif proc.poll() is not None:
+        break
+sys.stdout.buffer.write(out)
+sys.exit(proc.wait())
+' "$answer" env -u APP_UNIT -u STUB_FAIL -u STUB_FAIL_RENAME PATH="$stubs:$PATH" REAL_PODMAN="$real_podman" \
+    STUB_LOG="$rdir/stub.log" STUB_DB="$db_container" STUB_BACKUP_DIR="$rdumps" \
+    DB_CONTAINER="$db_container" BACKUP_DIR="$rdumps" APP_UNIT= \
+    bash "$server/restore.sh" "$dump_file" >"$tmp/$name.out" 2>&1 || rr_status=$?
+}
+
+# data_state prints what the dev database holds, as one line, for the checks below.
+data_state() {
+  local rows extra check
+  rows="$(psql_db postgres -c 'select string_agg(v, '"','"' order by v) from restore_check' 2>/dev/null || echo '<error>')"
+  extra="$(psql_db postgres -c "select to_regclass('restore_extra') is not null" 2>/dev/null || echo '<error>')"
+  check="$(psql_db postgres -c "select to_regclass('backup_check') is not null" 2>/dev/null || echo '<error>')"
+  echo "restore_check=$rows restore_extra=$extra backup_check=$check"
+}
+original_state="restore_check=original-$marker restore_extra=f backup_check=t"
+changed_state="restore_check=changed-$marker,original-$marker restore_extra=t backup_check=f"
+# change_data makes the changes a restore has to undo: a row added, a table dropped, a table made.
+change_data() {
+  psql_db postgres -c "insert into restore_check values ('changed-$marker')" \
+    -c 'drop table if exists backup_check' -c 'create table if not exists restore_extra (x int)' >/dev/null ||
+    die "could not change the data for the restore test"
+}
+# safety_of NAME prints the safety dump's path that run NAME printed.
+safety_of() { sed -n 's/^restore\.sh: safety dump of the current database: //p' "$tmp/$1.out" | tail -n 1; }
+# file_mode FILE prints the permission bits.
+file_mode() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null || true; }
+# databases lists the databases of the dev container (the dev, test and default ones must survive).
+databases() { psql_db postgres -c 'select string_agg(datname, '"','"' order by datname) from pg_database'; }
+
+# --- the original data, a dump of it by the real backup.sh, then the changes
+psql_db postgres -c 'drop table if exists restore_check, restore_extra' -c 'create table restore_check (v text)' \
+  -c "insert into restore_check values ('original-$marker')" >/dev/null || die "could not seed restore_check"
+status="$(run_backup "$tmp/err" DB_CONTAINER="$db_container" BACKUP_DIR="$rsource" BACKUP_COPY_COMMAND=true)"
+expect "backup.sh makes the dump the restore tests use" 0 "$status"
+source_dump="$(ls -1 "$rsource"/open-poll-streams-*.sql.gz | head -n 1)"
+expect "the data before the changes" "$original_state" "$(data_state)"
+change_data
+expect "the data after the changes" "$changed_state" "$(data_state)"
+databases_before="$(databases)"
+# Eight earlier dumps in the backup folder: backup.sh alone would keep only the newest seven.
+for n in 1 2 3 4 5 6 7 8; do
+  printf 'earlier dump %s\n' "$n" | gzip -c >"$rdumps/open-poll-streams-2020010${n}T000000Z.sql.gz"
+done
+
+# --- refusals: each must leave the database as it is and the (stand-in) unit alone
+echo "== restore: refusals"
+run_restore none -- ; expect "no argument: exit 2" 2 "$rr_status"
+grep -q 'usage: restore.sh DUMP_FILE' "$tmp/none.err" && pass "... with a usage message" || fail "... with a usage message"
+run_restore two -- "$source_dump" --no ; expect "a second argument that is not --yes: exit 2" 2 "$rr_status"
+run_restore three -- "$source_dump" --yes extra ; expect "three arguments: exit 2" 2 "$rr_status"
+run_restore missing -- "$rdir/no-such-dump.sql.gz" --yes ; expect "a missing file: exit 1" 1 "$rr_status"
+grep -q 'is not a file' "$tmp/missing.err" && pass "... and the message says so" || fail "... and the message says so"
+printf 'this is plain text, not gzip\n' >"$rdir/plain.sql.gz"
+run_restore plain -- "$rdir/plain.sql.gz" --yes ; expect "a file that is not gzip: exit 1" 1 "$rr_status"
+grep -q 'not a valid gzip' "$tmp/plain.err" && pass "... and the message says so" || fail "... and the message says so"
+: | gzip -c >"$rdir/empty.sql.gz"
+run_restore empty -- "$rdir/empty.sql.gz" --yes ; expect "an empty dump (valid gzip, nothing inside): exit 1" 1 "$rr_status"
+grep -q 'empty once decompressed' "$tmp/empty.err" && pass "... and the message says so" || fail "... and the message says so"
+cp "$source_dump" "$rdir/wrong-name.sql"
+run_restore badname -- "$rdir/wrong-name.sql" --yes ; expect "a file not ending in .sql.gz: exit 1" 1 "$rr_status"
+run_restore noconfirm -- "$source_dump" ; expect "no --yes and no terminal: exit 2 (no confirmation)" 2 "$rr_status"
+grep -q 'no confirmation' "$tmp/noconfirm.err" && pass "... and the message says so" || fail "... and the message says so"
+run_restore nocontainer DB_CONTAINER=open-poll-streams-no-such-container -- "$source_dump" --yes
+expect "a database container that does not answer: exit 1" 1 "$rr_status"
+printf 'select 1;\n' | gzip -c >"$rdir/not-a-dump.sql.gz"
+printf -- '-- a dump with no table in it\nselect 1;\n' | gzip -c >"$rdir/no-tables.sql.gz"
+run_restore notables APP_UNIT=open-poll-streams-app.service -- "$rdir/no-tables.sql.gz" --yes
+expect "a dump that holds no table: exit 1" 1 "$rr_status"
+grep -q 'holds no table' "$tmp/notables.err" && pass "... and the message says so" || fail "... and the message says so"
+printf 'create table x (;\n' | gzip -c >"$rdir/broken.sql.gz"
+run_restore broken APP_UNIT=open-poll-streams-app.service -- "$rdir/broken.sql.gz" --yes
+expect "a dump with a SQL error in it: exit 1" 1 "$rr_status"
+grep -q 'Nothing was changed' "$tmp/broken.err" && pass "... and the message says nothing was changed" || fail "... and the message says nothing was changed"
+expect "none of those refusals changed the data" "$changed_state" "$(data_state)"
+expect "... and the scratch database was not left behind" 0 \
+  "$(psql_db postgres -c "select count(*) from pg_database where datname = 'postgres_restoring'")"
+if grep -q 'systemctl --user stop' "$rdir/stub.log"; then
+  fail "... and the app unit was never stopped (the dump is tried in a scratch database first)"
+else
+  pass "... and the app unit was never stopped (the dump is tried in a scratch database first)"
+fi
+: >"$rdir/stub.log"
+
+# --- confirmation at a terminal
+echo "== restore: the confirmation prompt"
+run_restore_tty tty-wrong "not-the-name" "$source_dump"
+expect "a terminal and the wrong name typed: exit 1" 1 "$rr_status"
+grep -q 'Type the database name (postgres)' "$tmp/tty-wrong.out" && pass "... after it asked for the database name" || fail "... after it asked for the database name"
+expect "... and the data is as it was" "$changed_state" "$(data_state)"
+
+# --- a safety dump that fails leaves the database as it is
+echo "== restore: a failing safety dump"
+: >"$rdir/not-a-dir"
+run_restore nosafety APP_UNIT=open-poll-streams-app.service BACKUP_DIR="$rdir/not-a-dir" -- "$source_dump" --yes
+expect "a safety dump that cannot be written: exit 1" 1 "$rr_status"
+grep -q 'safety dump failed' "$tmp/nosafety.err" && pass "... and the message says so" || fail "... and the message says so"
+expect "... and the database was NOT replaced" "$changed_state" "$(data_state)"
+grep -q 'systemctl --user start' "$rdir/stub.log" && fail "... and the app unit was not started again" || pass "... and the app unit was not started again"
+grep -q 'systemctl --user stop' "$rdir/stub.log" && pass "... but the loud message says it was stopped" || fail "... but the loud message says it was stopped"
+grep -q 'STOPPED' "$tmp/nosafety.err" && grep -q 'systemctl --user start open-poll-streams-app.service' "$tmp/nosafety.err" &&
+  pass "... and it says how to start it" || fail "... and it says how to start it"
+: >"$rdir/stub.log"
+run_restore nostop APP_UNIT=open-poll-streams-app.service STUB_FAIL=stop -- "$source_dump" --yes
+expect "a unit that cannot be stopped: exit 1" 1 "$rr_status"
+expect "... and the database was NOT replaced" "$changed_state" "$(data_state)"
+: >"$rdir/stub.log"
+
+# --- the real restore, with the unit's stand-in, and a connection still open
+echo "== restore: restore with a connection still open"
+PGAPPNAME=restore-test-conn podman exec -e PGAPPNAME=restore-test-conn "$db_container" \
+  psql -U postgres -d postgres -qAt -c 'select pg_sleep(120)' >/dev/null 2>&1 &
+hold_pid=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  [ "$(psql_db postgres -c "select count(*) from pg_stat_activity where application_name = 'restore-test-conn'")" = 1 ] && break
+  sleep 0.5
+done
+expect "a connection from another client is open before the restore" 1 \
+  "$(psql_db postgres -c "select count(*) from pg_stat_activity where application_name = 'restore-test-conn'")"
+run_restore main APP_UNIT=open-poll-streams-app.service -- "$source_dump" --yes
+expect "restore.sh --yes exits 0" 0 "$rr_status"
+[ "$rr_status" = 0 ] || sed 's/^/    /' "$tmp/main.err" "$tmp/main.out" >&2
+expect "the original data is back, and every change is gone" "$original_state" "$(data_state)"
+expect "the connection that was open was ended" 0 \
+  "$(psql_db postgres -c "select count(*) from pg_stat_activity where application_name = 'restore-test-conn'")"
+# The connection is gone once restore.sh ended it; if it is not, end it here so nothing waits for it.
+if kill -0 "$hold_pid" 2>/dev/null; then
+  psql_db postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'restore-test-conn'" >/dev/null 2>&1 || true
+  kill "$hold_pid" 2>/dev/null || true
+fi
+wait "$hold_pid" 2>/dev/null || true
+expect "no scratch database is left" 0 "$(psql_db postgres -c "select count(*) from pg_database where datname = 'postgres_restoring'")"
+expect "the other databases (dev, test) are untouched" "$databases_before" "$(databases)"
+main_safety="$(safety_of main)"
+if [ -n "$main_safety" ] && [ -s "$main_safety" ] && gzip -t "$main_safety" 2>/dev/null; then
+  pass "restore.sh printed the safety dump's path, and it is a valid gzip file"
+else
+  fail "restore.sh printed the safety dump's path, and it is a valid gzip file (got '$main_safety')"
+fi
+expect "the safety dump is in BACKUP_DIR" "$rdumps" "$(dirname "${main_safety:-none}")"
+expect "the safety dump is readable by its owner only (mode 600)" 600 "$(file_mode "${main_safety:-none}")"
+if [ -n "$main_safety" ] && gzip -dc "$main_safety" | grep -q "changed-$marker" &&
+  gzip -dc "$main_safety" | grep -q 'restore_extra'; then
+  pass "the safety dump holds the changed data (the row and the table that were added)"
+else
+  fail "the safety dump holds the changed data (the row and the table that were added)"
+fi
+if [ -n "$main_safety" ] && gzip -dc "$main_safety" | grep -q 'backup_check'; then
+  fail "... and not the table that had been dropped"
+else
+  pass "... and not the table that had been dropped"
+fi
+expect "all eight earlier dumps are still there (a restore deletes none)" 8 \
+  "$(ls -1 "$rdumps" | grep -c '^open-poll-streams-2020')"
+expect "the folder holds the earlier dumps and the safety dump, and nothing else" 9 "$(ls -1 "$rdumps" | wc -l | tr -d ' ')"
+if [ "$(grep -c . "$rdir/stub.log")" -ge 5 ]; then
+  stop_line="$(grep 'systemctl --user stop' "$rdir/stub.log" || true)"
+  start_line="$(grep 'systemctl --user start' "$rdir/stub.log" || true)"
+  case "$stop_line" in
+    *"open-poll-streams-app.service dumps=8") pass "the app unit was stopped first, before any safety dump existed" ;;
+    *) fail "the app unit was stopped first, before any safety dump existed (log: '$stop_line')" ;;
+  esac
+  case "$start_line" in
+    *"open-poll-streams-app.service dumps=9 rows=original-$marker") pass "the app unit was started after the safety dump, when the original data was already back" ;;
+    *) fail "the app unit was started after the safety dump, when the original data was already back (log: '$start_line')" ;;
+  esac
+else
+  fail "the app unit was stopped and started (stub log: '$(tr '\n' '|' <"$rdir/stub.log")')"
+fi
+grep -q 'podman healthcheck run open-poll-streams-app' "$rdir/stub.log" && pass "... and its health check was waited for" || fail "... and its health check was waited for"
+last_line="$(tail -n 1 "$tmp/main.out")"
+case "$last_line" in
+  *"restored $source_dump into the database \"postgres\""*"is running and healthy"*"$main_safety") pass "the last line says what was restored and where the safety dump is" ;;
+  *) fail "the last line says what was restored and where the safety dump is ('$last_line')" ;;
+esac
+if grep -qi 'password' "$tmp/main.out" "$tmp/main.err"; then
+  fail "nothing printed mentions a password"
+else
+  pass "nothing printed mentions a password"
+fi
+: >"$rdir/stub.log"
+
+# --- the same at a terminal, with the right name, and no unit
+echo "== restore: the right name typed, no unit"
+change_data
+run_restore_tty tty-right "postgres" "$source_dump"
+expect "a terminal and the right name typed: exit 0" 0 "$rr_status"
+expect "... and the original data is back" "$original_state" "$(data_state)"
+tty_last="$(grep 'restored ' "$tmp/tty-right.out" | tail -n 1 | tr -d '\r' || true)"
+case "$tty_last" in
+  *"no unit was touched"*) pass "... and, with APP_UNIT empty, no unit was touched" ;;
+  *) fail "... and, with APP_UNIT empty, no unit was touched ('$tty_last')" ;;
+esac
+[ ! -s "$rdir/stub.log" ] && pass "... (the stand-in systemctl was never called)" || fail "... (the stand-in systemctl was never called)"
+
+# --- the app does not become healthy: the database is restored, and the message says so
+echo "== restore: an app that does not become healthy"
+change_data
+run_restore unhealthy APP_UNIT=open-poll-streams-app.service STUB_HEALTH=fail HEALTH_TIMEOUT=2 -- "$source_dump" --yes
+expect "an app that never answers its health check: exit 1" 1 "$rr_status"
+expect "... and the database WAS restored" "$original_state" "$(data_state)"
+grep -q 'WAS restored, but the app did not become healthy' "$tmp/unhealthy.err" && pass "... and the message says so" || fail "... and the message says so"
+grep -q 'To put that back instead' "$tmp/unhealthy.err" && pass "... with the command to put the previous database back" || fail "... with the command to put the previous database back"
+: >"$rdir/stub.log"
+
+# --- the swap fails after the old database is gone: loud, no app start, and the printed command works
+echo "== restore: a failure midway"
+change_data
+run_restore midway APP_UNIT=open-poll-streams-app.service STUB_FAIL_RENAME=1 -- "$source_dump" --yes
+expect "a swap that fails after the old database was dropped: exit 1" 1 "$rr_status"
+grep -q 'FAILED MIDWAY' "$tmp/midway.err" && pass "... and it says so loudly" || fail "... and it says so loudly"
+midway_safety="$(sed -n 's/^restore\.sh: The database as it was before this run: //p' "$tmp/midway.err" | head -n 1)"
+if [ -n "$midway_safety" ] && [ -s "$midway_safety" ]; then
+  pass "... and it prints the safety dump's path"
+else
+  fail "... and it prints the safety dump's path (got '$midway_safety')"
+fi
+grep -q 'systemctl --user start' "$rdir/stub.log" && fail "... and the app unit was NOT started against it" || pass "... and the app unit was NOT started against it"
+put_back="$(sed -n 's/^restore\.sh: To put it back: //p' "$tmp/midway.err" | head -n 1)"
+case "$put_back" in
+  *"$midway_safety"*"--yes") pass "... and it prints the exact command that restores the safety dump" ;;
+  *) fail "... and it prints the exact command that restores the safety dump ('$put_back')" ;;
+esac
+# The printed command, run as printed (only the folder and container of this test are set).
+put_back_status=0
+renv bash -c "$put_back" >"$tmp/putback.out" 2>"$tmp/putback.err" </dev/null || put_back_status=$?
+expect "... and that command exits 0" 0 "$put_back_status"
+expect "... and puts the data of the moment before the failed restore back" "$changed_state" "$(data_state)"
+psql_db postgres -c "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'restore-test-conn'" >/dev/null 2>&1 || true
 
 if [ "$failures" -ne 0 ]; then
   echo "== $failures check(s) FAILED" >&2
