@@ -5,6 +5,10 @@ name: open-poll-streams-local
 #
 #   SECRET_KEY_BASE="$(openssl rand -base64 48)" podman compose \
 #     --env-file deploy/dev/versions.env -f deploy/local/compose.yaml up -d --build
+#
+# The profile `proxy` adds the web server in front of the app, with the real
+# deploy/server/Caddyfile in plain-HTTP mode on 127.0.0.1:8080. deploy/server/test-proxy.sh
+# starts it and checks through it; add `--profile proxy` to the command above to start it by hand.
 
 services:
   db:
@@ -39,6 +43,11 @@ services:
         hard: 65536
     ports:
       - "127.0.0.1:4000:4000"
+    networks:
+      default:
+        aliases:
+          # The name the production Caddyfile proxies to, so the web service can use it as it is.
+          - open-poll-streams-app
     environment:
       # Dev-only password, the same as the db service above.
       DATABASE_URL: ecto://postgres:postgres@db/open_poll_streams_prod
@@ -51,6 +60,20 @@ services:
     depends_on:
       db:
         condition: service_healthy
+
+  # The production web server config, as it is, in front of the app. SITE_ADDRESS is the one
+  # setting that differs from the server: an http:// address needs no certificate.
+  web:
+    profiles: ["proxy"]
+    image: docker.io/library/caddy:${CADDY_VERSION}
+    environment:
+      SITE_ADDRESS: "http://:8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ../server/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - app
 
   # The load test of Task 16 runs here, against the app service.
   loadtest:
