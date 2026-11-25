@@ -76,9 +76,11 @@
 #       Web, app and db stop in that order, then the pod, and they stay stopped (nothing came back
 #       in 60 s). The site is down until you start it again.
 #   Start everything:      systemctl --user start open-poll-streams-pod.service
-#       Starts db, app, web in that order; /health answered ok about a second later. Starting any
-#       one of the three container units does the same, because each one starts the pod and the
-#       pod wants all three. When some are running already, only the stopped ones are started.
+#       Starts db, app, web in that order; /health answered ok about a second later. From a fully
+#       stopped stack, starting any one of the three container units does the same, because each
+#       one starts the pod and the pod wants all three. Measured only with the pod unit: when some
+#       units were already running, it started just the stopped ones and left the running
+#       containers alone (their start times did not change).
 #   Restart only the app:  systemctl --user restart open-poll-streams-app.service
 #       This is what deploy.sh does. The pod, db and web were not touched (same start times
 #       before and after); /health answered 502 for about a second while the app was down.
@@ -96,12 +98,22 @@
 #
 #   restore.sh ~/.local/share/open-poll-streams/backups/open-poll-streams-<time>.sql.gz
 #
-# It asks you to type the database name (or pass --yes as the second argument). It tries the dump
+# It asks you to type the database name (or pass --yes as the second argument). It takes the lock
+# that deploy.sh takes and holds it until it exits (measured: a flock -n on that file failed from
+# just before its first step to the end; deploy.sh itself was not run against it). It tries the dump
 # in a scratch database first, stops the app unit, takes a safety dump of the CURRENT database with
-# backup.sh and prints its path, swaps the databases, starts the app unit and waits for its health
-# check. If it fails after the app was stopped it leaves the app stopped and prints the exact
-# command that puts the safety dump back. The header of restore.sh has the details. With a small
-# test database the whole run took about 3 s and the site answered 502 for about a second.
+# backup.sh and prints its path, swaps the databases, runs the migrations of the deployed image
+# the way deploy.sh does, starts the app unit and waits for its health check.
+#
+# The safety dump is renamed pre-restore-open-poll-streams-<time>.sql.gz, which the nightly
+# retention of backup.sh (newest BACKUP_KEEP, only open-poll-streams-*.sql.gz) never deletes: it
+# stays on the server until YOU delete it, and restore.sh never copies it off the server, so copy
+# it off the server. A dump from a NEWER schema than the deployed release is not migrated down:
+# restore only dumps made by the deployed release or an older one. If it fails after the app was
+# stopped it leaves the app stopped and prints the exact command that puts the safety dump back
+# (a failed migration is one such failure: the database is restored, the app is not started). The
+# header of restore.sh has the details. With a small test database the whole run took about 3 s
+# and the site answered 502 for about a second.
 #
 # Exit status: 0 deployed and healthy; 1 failed (the message says where); 2 wrong usage.
 set -euo pipefail
