@@ -112,8 +112,11 @@ jobs:
       # rebar itself when Mix asks and stdin is closed (Mix then takes its default, yes), and the first
       # mix run also builds the mix image. `local.hex --force` cannot do this job: inside this project it
       # stops with "Could not find an SCM for dependency" until Hex exists.
-      - name: Fetch the dependencies
-        run: deploy/dev/mix.sh deps.get </dev/null
+      # --check-locked makes a mix.lock that no longer matches mix.exs fail here. Without it deps.get
+      # rewrites the lock on the runner, so CI would pass on a lock nobody reviewed, and the release
+      # image (which resolves its dependencies from the committed files) would not match what was tested.
+      - name: Fetch the dependencies from the committed mix.lock
+        run: deploy/dev/mix.sh deps.get --check-locked </dev/null
 
       - name: Check formatting
         run: deploy/dev/mix.sh format --check-formatted
