@@ -119,6 +119,29 @@ if grep -Eq '^[[:space:]]*admin[[:space:]]+off[[:space:]]*$' "$server/Caddyfile"
 else
   fail "the Caddyfile turns Caddy's admin API off"
 fi
+# The access log holds visitors' addresses and must stay short: a daily roll (roll_at) and rolled
+# files kept at most 144h (6 days), given as hours or days. Comments may mention these.
+if grep -Eq '^[[:space:]]*roll_at[[:space:]]+[0-9]{1,2}:[0-9]{2}[[:space:]]*$' "$server/Caddyfile"; then
+  pass "the Caddyfile rolls the access log at a set time every day (roll_at)"
+else
+  fail "the Caddyfile rolls the access log at a set time every day (roll_at)"
+fi
+keep_for="$(sed -n 's/^[[:space:]]*roll_keep_for[[:space:]]\{1,\}\([^[:space:]]\{1,\}\)[[:space:]]*$/\1/p' "$server/Caddyfile" | head -n 1)"
+case "$keep_for" in
+  [0-9]*h) keep_hours="${keep_for%h}" ;;
+  [0-9]*d) keep_hours=$((${keep_for%d} * 24)) ;;
+  *) keep_hours="" ;;
+esac
+case "$keep_hours" in
+  '' | *[!0-9]*) fail "the Caddyfile keeps rolled access logs at most 144h (roll_keep_for is '$keep_for')" ;;
+  *)
+    if [ "$keep_hours" -ge 1 ] && [ "$keep_hours" -le 144 ]; then
+      pass "the Caddyfile keeps rolled access logs at most 144h (roll_keep_for $keep_for)"
+    else
+      fail "the Caddyfile keeps rolled access logs at most 144h (roll_keep_for $keep_for)"
+    fi
+    ;;
+esac
 # trusted_proxies would make Caddy keep (and append to) a client's X-Forwarded-For. Comments may mention it.
 if grep -Eq '^[^#]*trusted_proxies' "$server/Caddyfile"; then
   fail "the Caddyfile sets no trusted_proxies"
