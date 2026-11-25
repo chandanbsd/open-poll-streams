@@ -331,7 +331,7 @@ else
     die "the safety dump failed, so the database was left as it is."
   fi
   safety="$(sed -n 's/^backup\.sh: wrote \(.*\) ([0-9]* bytes uncompressed)$/\1/p' "$tmp/safety.out" | tail -n 1)"
-  [ -n "$safety" ] && [ -s "$safety" ] && gzip -t "$safety" 2>/dev/null ||
+  [ -n "$safety" ] && [ -s "$safety" ] && gzip -t -- "$safety" 2>/dev/null ||
     die "backup.sh finished but its dump could not be found or is not valid, so the database was left as it is."
   # The name backup.sh gave is the one its retention deletes after BACKUP_KEEP runs. Rename it to
   # one that retention never matches (it only looks at open-poll-streams-*.sql.gz); the mode stays.

@@ -290,9 +290,32 @@ if grep -Fq "$migrate_cmd" "$server/deploy.sh" && grep -Fq "$migrate_cmd" "$serv
 else
   fail "restore.sh runs the same one-off migration command as deploy.sh"
 fi
-if grep -Fq 'flock -n 9' "$server/deploy.sh" && grep -Fq 'flock -n 9' "$server/restore.sh" &&
-  grep -Fq '"$STATE_DIR/deploy.lock"' "$server/deploy.sh" && grep -Fq '"$STATE_DIR/deploy.lock"' "$server/restore.sh" &&
-  grep -Fq '.local/state/open-poll-streams' "$server/restore.sh"; then
+# code_has FILE STRING: a line of FILE that is not a comment holds STRING (a header comment cannot satisfy it).
+code_has() { grep -Ev '^[[:space:]]*#' "$1" | grep -Fq -- "$2"; }
+# default_of FILE NAME prints the default that the assignment line NAME=... at the start of a line of
+# FILE gives: the value of NAME="value", or X in NAME="${NAME:-X}". Prints nothing when there is no
+# such line, and a comment never counts, because only a line starting with NAME= is read.
+default_of() {
+  grep -E "^$2=" "$1" | head -n 1 |
+    sed -e "s/^$2=//" -e 's/^"//' -e 's/"$//' -e "s/^\${$2:-\(.*\)}\$/\1/" || true
+}
+# same_default NAME WHAT: restore.sh's default for NAME is deploy.sh's. It fails, naming both values,
+# when they differ, and fails when either assignment line cannot be found.
+same_default() {
+  local name="$1" what="$2" deploy_value restore_value
+  deploy_value="$(default_of "$server/deploy.sh" "$name")"
+  restore_value="$(default_of "$server/restore.sh" "$name")"
+  if [ -z "$deploy_value" ] || [ -z "$restore_value" ]; then
+    fail "$what: both scripts must have a $name= assignment line (deploy.sh gives '$deploy_value', restore.sh gives '$restore_value')"
+  elif [ "$deploy_value" = "$restore_value" ]; then
+    pass "$what ($name is $deploy_value in both)"
+  else
+    fail "$what: deploy.sh has $name '$deploy_value' but restore.sh has '$restore_value'"
+  fi
+}
+same_default STATE_DIR "restore.sh takes its lock in the same folder as deploy.sh"
+if code_has "$server/deploy.sh" 'flock -n 9' && code_has "$server/restore.sh" 'flock -n 9' &&
+  code_has "$server/deploy.sh" '"$STATE_DIR/deploy.lock"' && code_has "$server/restore.sh" '"$STATE_DIR/deploy.lock"'; then
   pass "restore.sh takes the same lock file as deploy.sh (flock -n 9 on STATE_DIR/deploy.lock)"
 else
   fail "restore.sh takes the same lock file as deploy.sh (flock -n 9 on STATE_DIR/deploy.lock)"
@@ -309,8 +332,7 @@ if grep -Ev '^[[:space:]]*#' "$server/restore.sh" | grep -Eq 'db\.env|web\.env';
 else
   pass "restore.sh reads neither db.env nor web.env (psql uses the database container's own environment)"
 fi
-expect "restore.sh reads the app's env file (for the migration) where deploy.sh does" \
-  'APP_ENV_FILE="${APP_ENV_FILE:-$HOME/.config/open-poll-streams/app.env}"' "$(grep '^APP_ENV_FILE=' "$server/restore.sh" || true)"
+same_default APP_ENV_FILE "restore.sh reads the app's env file (for the migration) where deploy.sh does"
 
 echo "== starting the dev database"
 db_started=1
