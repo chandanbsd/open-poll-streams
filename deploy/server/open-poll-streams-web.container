@@ -1,0 +1,47 @@
+# Quadlet unit: the web server container (Caddy, HTTPS). Rootless: a user unit of the service user.
+#
+# Installed in ~/.config/containers/systemd/ of the service user. Quadlet generates
+# open-poll-streams-web.service from it. This is the only container that publishes ports.
+# Ports 80 and 443 are below 1024, so a rootless user may bind them only with the sysctl
+# drop-in 99-open-poll-streams.conf (see the handover steps in the header of deploy.sh).
+#
+# Known limit of rootless Podman: on a user-defined network a published port is served through
+# a userspace proxy, and Caddy then sees every connection as coming from its own address on this
+# network (measured with Podman 6.1.4: the same address for connections from 127.0.0.1 and from
+# the machine's network address). The X-Forwarded-For that Caddy sends is therefore that
+# address for every visitor, and the app's per-address sign-in limit counts all visitors together.
+#
+# Caddy 2.11.9 is the version in deploy/dev/versions.env (CADDY_VERSION), and
+# deploy/server/test-backup.sh fails if the two differ. No AutoUpdate: image changes are made by
+# hand (change the tag here, reinstall the file, daemon-reload and restart the unit).
+[Unit]
+Description=open-poll-streams web server (Caddy)
+# The app is wanted but not required: Caddy answers 502 while the app is down, and keeps the
+# certificate and the port while the app restarts.
+Wants=open-poll-streams-app.service
+After=open-poll-streams-app.service
+
+[Container]
+ContainerName=open-poll-streams-web
+Image=docker.io/library/caddy:2.11.9
+# SITE_ADDRESS (the domain name) comes from the env file; the Caddyfile reads it.
+EnvironmentFile=%h/.config/open-poll-streams/app.env
+Network=open-poll-streams.network
+PublishPort=80:80
+PublishPort=443:443
+# HTTP/3
+PublishPort=443:443/udp
+# :ro because Caddy never writes to it; Z gives the file its own SELinux label where SELinux is on
+Volume=%h/.config/open-poll-streams/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+# The certificate and its account key
+Volume=open-poll-streams-caddy.volume:/data
+# The access logs
+Volume=open-poll-streams-caddy-logs.volume:/var/log/caddy
+# The default limit of 1024 open files would cap Caddy at about a thousand connections.
+Ulimit=nofile=65536:65536
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

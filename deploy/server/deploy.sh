@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Deploys one image tag of the app on the server: pulls it, runs the migrations from it,
+# makes it the image of the app unit, restarts the unit and waits for /health.
+#
+#   deploy.sh <image_tag>        # tags are git SHAs: ghcr.io/chandanbsd/open-poll-streams:<tag>
+#
+# Run as the service user (rootless), on the server, over ssh. It is the only way an image
+# changes. Rolling back is running it again with an earlier tag: the tag that ran before this
+# one is in ~/.local/state/open-poll-streams/previous-tag (the running one is in deployed-tag),
+# and a failed deploy prints it. It never rolls back by itself, and never prints a secret.
+#
+# Optional environment: IMAGE_REPOSITORY (default ghcr.io/chandanbsd/open-poll-streams),
+# HEALTH_TIMEOUT (seconds to wait for /health, default 90).
+#
+# What the Software Engineer provides before the first deploy: the Vultr server, a domain name
+# with its DNS record pointing at the server, a place for the backups (the copy command), the
+# list of admin emails, and read access to the image on ghcr.io.
+#
+# One-time handover steps (the units run rootless, as the user "poll", with lingering). Steps 2
+# to 5 are run from a copy of deploy/server/ on the server (a git checkout, or scp).
+#
+#  As root on the server (Podman 5 or newer with its rootless networking helper, passt; systemd;
+#  ports 80/tcp, 443/tcp and 443/udp open in the firewall):
+#   1. useradd --create-home --shell /bin/bash poll && loginctl enable-linger poll
+#   2. install -m 644 99-open-poll-streams.conf /etc/sysctl.d/ && sysctl --system
+#
+#  As poll (log in over ssh as poll; su does not give systemctl --user a session):
+#   3. mkdir -p ~/.config/containers/systemd ~/.config/systemd/user ~/.config/open-poll-streams \
+#        ~/.local/bin ~/.local/state/open-poll-streams
+#   4. cp open-poll-streams*.network open-poll-streams*.volume open-poll-streams*.container \
+#        ~/.config/containers/systemd/
+#      cp Caddyfile ~/.config/open-poll-streams/
+#      cp pg-backup.service pg-backup.timer ~/.config/systemd/user/
+#      install -m 755 backup.sh deploy.sh ~/.local/bin/
+#   5. cp app.env.example ~/.config/open-poll-streams/app.env, then chmod 600 it and put real
+#      values in it. The same for backup.env.example and backup.env (the backup copy command).
+#   6. podman login ghcr.io          (only if the image is private; a token that can read packages)
+#   7. systemctl --user daemon-reload && systemctl --user enable --now pg-backup.timer
+#   8. ~/.local/bin/deploy.sh <tag>  (starts the database, migrates, starts the app)
+#   9. systemctl --user start open-poll-streams-web.service
+#  10. podman exec open-poll-streams-app bin/create_admins   (prints each new admin's one-time
+#      password once; hand them over, they change it on the settings page)
+#  11. curl -fsS https://<domain>/health prints ok.
+#
+# Exit status: 0 deployed and healthy; 1 failed (the message says where); 2 wrong usage.
+set -euo pipefail
+
+IMAGE_REPOSITORY="${IMAGE_REPOSITORY:-ghcr.io/chandanbsd/open-poll-streams}"
+HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-90}"
+
+# These must match the units in this folder.
+DEPLOYED_IMAGE="localhost/open-poll-streams:deployed"
+NETWORK="open-poll-streams"
+DB_UNIT="open-poll-streams-db.service"
+APP_UNIT="open-poll-streams-app.service"
+APP_CONTAINER="open-poll-streams-app"
+
+APP_ENV_FILE="$HOME/.config/open-poll-streams/app.env"
+STATE_DIR="$HOME/.local/state/open-poll-streams"
+
+say() { printf 'deploy.sh: %s\n' "$*"; }
+die() {
+  printf 'deploy.sh: %s\n' "$*" >&2
+  exit 1
+}
+
+if [ "$#" -ne 1 ] || [ -z "$1" ]; then
+  echo "usage: deploy.sh <image_tag>" >&2
+  exit 2
+fi
+tag="$1"
+# An image tag is letters, digits, _, . and -, at most 128 characters, and does not start with . or -.
+case "$tag" in
+  *[!A-Za-z0-9_.-]* | -* | .*)
+    echo "deploy.sh: '$tag' is not a valid image tag (letters, digits, _ . - only; not starting with . or -)" >&2
+    exit 2
+    ;;
+esac
+if [ "${#tag}" -gt 128 ]; then
+  echo "deploy.sh: the image tag is longer than 128 characters" >&2
+  exit 2
+fi
+case "$HEALTH_TIMEOUT" in
+  '' | *[!0-9]*) die "HEALTH_TIMEOUT must be a whole number of seconds (it is '$HEALTH_TIMEOUT')" ;;
+esac
+
+# Nothing here reads input, and a command that tried to would take the caller's (an ssh session's).
+exec </dev/null
+
+command -v podman >/dev/null 2>&1 || die "podman is not installed"
+[ -r "$APP_ENV_FILE" ] || die "the env file $APP_ENV_FILE is missing or unreadable; copy app.env.example there and fill it in"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+systemctl --user show-environment >/dev/null 2>&1 ||
+  die "cannot reach this user's systemd; log in over ssh as the service user, and check that lingering is on (loginctl enable-linger)"
+systemctl --user cat "$APP_UNIT" >/dev/null 2>&1 ||
+  die "the unit $APP_UNIT is not installed; copy the Quadlet files to ~/.config/containers/systemd/ and run systemctl --user daemon-reload"
+
+# One deploy at a time.
+mkdir -p "$STATE_DIR"
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$STATE_DIR/deploy.lock"
+  flock -n 9 || die "another deploy.sh is running"
+fi
+
+# read_state NAME prints the recorded tag, or nothing.
+read_state() {
+  if [ -r "$STATE_DIR/$1" ]; then cat "$STATE_DIR/$1"; fi
+}
+# write_state NAME VALUE replaces the file in one step.
+write_state() {
+  printf '%s\n' "$2" >"$STATE_DIR/$1.tmp"
+  mv -f "$STATE_DIR/$1.tmp" "$STATE_DIR/$1"
+}
+
+current="$(read_state deployed-tag)"
+
+# What a failure after the image changed tells the operator.
+rollback_hint() {
+  local previous
+  previous="$(read_state previous-tag)"
+  if [ -n "$previous" ]; then
+    echo "deploy.sh: to roll back, run: deploy.sh $previous" >&2
+  else
+    echo "deploy.sh: no previous tag is on record (this was the first deploy), so there is nothing to roll back to" >&2
+  fi
+}
+
+image="$IMAGE_REPOSITORY:$tag"
+
+say "pulling $image"
+podman pull --quiet "$image" >/dev/null ||
+  die "could not pull $image. The tag may not exist (CI pushes one tag per commit, the git SHA), or this user may need 'podman login ghcr.io'. Nothing was changed."
+
+say "making sure the database unit is running"
+systemctl --user start "$DB_UNIT" ||
+  die "the database unit did not start (journalctl --user -u $DB_UNIT shows why). Nothing was changed."
+
+say "running the migrations from $tag in a one-off container"
+podman run --rm --pull=never --network "$NETWORK" --env-file "$APP_ENV_FILE" "$image" /app/bin/migrate ||
+  die "the migration failed. The running app was not touched: it still runs ${current:-no recorded tag}."
+
+say "making $tag the deployed image"
+podman tag "$image" "$DEPLOYED_IMAGE"
+if [ -n "$current" ] && [ "$current" != "$tag" ]; then
+  write_state previous-tag "$current"
+fi
+write_state deployed-tag "$tag"
+
+say "restarting $APP_UNIT"
+if ! systemctl --user restart "$APP_UNIT"; then
+  echo "deploy.sh: the app unit failed to restart (journalctl --user -u $APP_UNIT shows why); $tag is the deployed image" >&2
+  rollback_hint
+  exit 1
+fi
+
+say "waiting up to ${HEALTH_TIMEOUT}s for /health"
+deadline=$((SECONDS + HEALTH_TIMEOUT))
+# podman healthcheck run is the app unit's own HealthCmd: GET /health, 200 only when the database answers.
+until podman healthcheck run "$APP_CONTAINER" >/dev/null 2>&1; do
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    echo "deploy.sh: the app did not become healthy within ${HEALTH_TIMEOUT}s. $tag is still the deployed image; nothing was rolled back." >&2
+    echo "deploy.sh: look at: journalctl --user -u $APP_UNIT -n 50" >&2
+    rollback_hint
+    exit 1
+  fi
+  sleep 2
+done
+
+running="$(podman inspect --format '{{.Image}}' "$APP_CONTAINER")"
+wanted="$(podman image inspect --format '{{.Id}}' "$DEPLOYED_IMAGE")"
+if [ "$running" != "$wanted" ]; then
+  echo "deploy.sh: /health answers, but the running container does not use the image of $tag" >&2
+  rollback_hint
+  exit 1
+fi
+
+previous="$(read_state previous-tag)"
+say "deployed $tag; /health is ok (previous tag: ${previous:-none})"

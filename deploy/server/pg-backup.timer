@@ -1,0 +1,15 @@
+# systemd user timer: runs pg-backup.service every night at 03:15, server local time.
+#
+# Installed in ~/.config/systemd/user/ of the service user; turn it on with
+#   systemctl --user enable --now pg-backup.timer
+# Persistent=true runs a missed backup (the server was off at 03:15) when the timer next starts.
+# Needs lingering for the service user, or the user manager, and so the timer, stops at logout.
+[Unit]
+Description=Nightly open-poll-streams database backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

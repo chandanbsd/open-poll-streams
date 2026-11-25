@@ -1,0 +1,37 @@
+# Caddyfile: the web server of open-poll-streams. Caddy ends HTTPS, gets and renews the
+# certificate by itself, and proxies everything to the app on the private network.
+#
+# Installed as ~/.config/open-poll-streams/Caddyfile of the service user and mounted read-only
+# into the web container (open-poll-streams-web.container). deploy/local/compose.yaml mounts
+# this same file with SITE_ADDRESS=http://:8080 for deploy/server/test-proxy.sh.
+#
+# SITE_ADDRESS is the domain name, from the env file. A bare domain turns on automatic HTTPS:
+# Caddy listens on 80 (redirects to HTTPS and answers certificate checks) and 443.
+{$SITE_ADDRESS} {
+	# Access logs, as JSON, in a file that rolls over at 10 MiB and compresses what it rolled.
+	# They hold visitors' IP addresses, so they are kept short: rolled files older than
+	# 7 days (168h) are deleted, and at most 30 are kept whatever their age. Caddy rolls by
+	# size only, never by time, so the file being written is not cut off at 7 days: with
+	# little traffic it can hold lines older than that until it reaches 10 MiB.
+	# (Caddy redacts the Cookie and Set-Cookie headers in these logs by default.)
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 10MiB
+			roll_keep 30
+			roll_keep_for 168h
+		}
+		format json
+	}
+
+	# The app is on the same private network, under its container name, on its own port 4000.
+	# WebSockets (LiveView) need nothing more here: Caddy's reverse_proxy docs say it proxies
+	# them by itself, and responses stream without buffering settings for this app.
+	#
+	# Deliberately no trusted_proxies, in this block or in the global options. With it unset,
+	# Caddy ignores any X-Forwarded-For the client sent and REPLACES it with the real address
+	# of the peer. The app trusts the leftmost entry of that header for the sign-in limit, so
+	# the proxy must replace it and never append to it; test-proxy.sh checks that it does.
+	#
+	# The security headers are Phoenix's own, so none are added here.
+	reverse_proxy open-poll-streams-app:4000
+}

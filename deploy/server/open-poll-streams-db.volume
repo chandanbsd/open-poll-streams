@@ -1,0 +1,7 @@
+# Quadlet volume: the PostgreSQL data, kept across restarts and image updates.
+#
+# Installed in ~/.config/containers/systemd/ of the service user. The db unit mounts it at
+# /var/lib/postgresql (PostgreSQL 18 and later keep the data in a versioned subfolder there).
+# Back it up with backup.sh, not by copying the volume.
+[Volume]
+VolumeName=open-poll-streams-db

@@ -1,6 +1,6 @@
 # Deploy
 
-Compose files, Containerfiles, scripts and CI for running the app. Everything runs in Podman containers; nothing is installed on the host.
+Compose files, Containerfiles, Quadlet units, scripts and CI for running the app. Everything runs in Podman containers, rootless as the engine; nothing is installed on the host.
 
 ## Commands
 
@@ -11,12 +11,29 @@ Compose commands use `podman compose` (docker-compose is the provider) with the 
 - `deploy/dev/mix.sh <mix args>` runs mix in the `mix` service (profile `tools`) with `app/` mounted at `/work`.
 - `deploy/dev/check.sh` brings the database up and requires that mix and the database both answer; it exits 0 only then.
 
+The local checks below each exit 0 only if every check passes and print PASS or FAIL per check:
+
+- `bash deploy/local/smoke.sh` builds the release image, runs it with its database from `deploy/local/compose.yaml` and checks the app through port 4000. It takes minutes; run it when you change the Containerfile, the compose file or anything the app does at start-up. `SMOKE_RESET=1` also deletes the database volume.
+- `bash deploy/server/test-backup.sh` runs `backup.sh` against the dev database (it starts it), restores the dump into a scratch database, checks the failure paths and the retention, runs `bash -n` on every script in `deploy/server/` and checks the Quadlet units (they pin the PostgreSQL and Caddy versions of `deploy/dev/versions.env`, only the web unit publishes ports, the app unit raises the open-file limit, and no unit sets `AutoUpdate` or `HealthOnFailure`). It leaves the dev data as it found it. Run it when you change `backup.sh`, the units' image tags or `versions.env`.
+
+Validate the Quadlet units without a server by running the generator's dry run in the Podman machine, after copying the unit files into a temporary folder there (leave out the macOS `._` files: `COPYFILE_DISABLE=1 tar ...`):
+
+- `podman machine ssh 'QUADLET_UNIT_DIRS=/tmp/quadlet-check /usr/libexec/podman/quadlet -dryrun -user'` prints the generated units and exits non-zero on any error. It checks the syntax and keys of the units, not that the containers run.
+
 Set `PODMAN_COMPOSE_WARNING_LOGS=false` to silence the provider warning (the scripts already do).
 
 ## Layout
 
 - `dev/compose.yaml` has the `db` and `mix` services and the named volumes `db-data`, `hex-cache` and `mix-cache`.
-- `dev/versions.env` holds the Elixir, OTP, Debian and PostgreSQL versions, with the evidence for them.
+- `dev/versions.env` holds the Elixir, OTP, Debian, PostgreSQL and Caddy versions, with the evidence for them. The Quadlet units cannot read it, so they pin PostgreSQL and Caddy themselves and `test-backup.sh` compares.
 - `dev/mix.Containerfile` builds the `mix` image: the hexpm Elixir image plus git.
 - `dev/mix.sh` and `dev/check.sh` are the wrappers above.
+- `local/compose.yaml` runs the release image with its database (`db`, `app`) and the load test (`loadtest`, profile `loadtest`). `local/smoke.sh` is its end-to-end check.
+- `server/` is everything the Vultr server needs, installed by hand as the rootless service user (the handover steps are in the header of `server/deploy.sh`):
+  - Quadlet units: `open-poll-streams.network`, the volumes `open-poll-streams-db.volume`, `open-poll-streams-caddy.volume` and `open-poll-streams-caddy-logs.volume`, and the containers `open-poll-streams-db.container`, `open-poll-streams-app.container` and `open-poll-streams-web.container`. Only the web container publishes ports (80 and 443). No unit has `AutoUpdate`: `deploy.sh` is the only way an image changes.
+  - `Caddyfile` is the web server config (`SITE_ADDRESS` from the env file, no `trusted_proxies` on purpose). `app.env.example` and `backup.env.example` list the settings, with placeholders only; the real files live on the server and are never committed.
+  - `deploy.sh <image_tag>` pulls the image, migrates in a one-off container, retags it as `localhost/open-poll-streams:deployed`, restarts the app unit and waits for `/health`. Rolling back is running it with the previous tag, which it records.
+  - `backup.sh` dumps the database to a gzip file, keeps the newest few and runs `BACKUP_COPY_COMMAND` to copy the dump off the server; `pg-backup.service` and `pg-backup.timer` run it nightly.
+  - `99-open-poll-streams.conf` is the sysctl drop-in that lets the rootless user bind ports 80 and 443.
+  - `test-backup.sh` is the local check above.
 - `.github/workflows/` (at the repository root) holds the CI workflows.

@@ -1,0 +1,40 @@
+# Quadlet unit: the PostgreSQL container. Rootless: it runs as a user unit of the service user.
+#
+# Installed in ~/.config/containers/systemd/ of the service user. Quadlet generates
+# open-poll-streams-db.service from it. The password and database name come from the env file
+# (app.env.example lists them); the image only uses them the first time it starts on an empty
+# volume.
+#
+# PostgreSQL 19.0 is the version in deploy/dev/versions.env (POSTGRES_VERSION), and
+# deploy/server/test-backup.sh fails if the two differ. No AutoUpdate: deploy.sh is the only
+# way an image changes.
+[Unit]
+Description=open-poll-streams PostgreSQL
+
+[Container]
+ContainerName=open-poll-streams-db
+Image=docker.io/library/postgres:19.0
+EnvironmentFile=%h/.config/open-poll-streams/app.env
+Network=open-poll-streams.network
+Volume=open-poll-streams-db.volume:/var/lib/postgresql
+# No published port: the database is reachable on the private network only.
+# -h 127.0.0.1 makes the check use TCP: the image's start-up server, which runs while it
+# creates the first database, listens on its socket only, so the check passes only once the
+# real server runs.
+HealthCmd=pg_isready -h 127.0.0.1 -p 5432
+HealthInterval=5s
+HealthTimeout=3s
+HealthRetries=5
+# The unit counts as started only once the database is healthy, so the app unit (which has
+# After= and Requires= on this one) never starts against a database that is not up yet.
+Notify=healthy
+# The image stops PostgreSQL with a fast shutdown; give it time to finish.
+StopTimeout=60
+
+[Service]
+Restart=always
+# The first start creates the cluster and can take a while on a small server.
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

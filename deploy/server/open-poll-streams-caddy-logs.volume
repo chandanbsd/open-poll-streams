@@ -1,0 +1,6 @@
+# Quadlet volume: Caddy's access logs (see the log block of the Caddyfile for how they roll).
+#
+# Installed in ~/.config/containers/systemd/ of the service user. Read them with
+#   podman exec open-poll-streams-web tail -n 20 /var/log/caddy/access.log
+[Volume]
+VolumeName=open-poll-streams-caddy-logs
