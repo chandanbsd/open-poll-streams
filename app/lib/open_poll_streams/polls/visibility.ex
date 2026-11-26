@@ -1,3 +1,4 @@
+# The rule for who may see a poll's results.
 defmodule OpenPollStreams.Polls.Visibility do
   @moduledoc "Who may see a poll's results (spec 5.2)."
 

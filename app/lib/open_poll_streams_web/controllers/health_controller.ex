@@ -1,3 +1,4 @@
+# Answers GET /health: 200 ok when the database answers, 503 unavailable when it does not.
 defmodule OpenPollStreamsWeb.HealthController do
   @moduledoc """
   The health check address for the web server and CI: `GET /health` is 200

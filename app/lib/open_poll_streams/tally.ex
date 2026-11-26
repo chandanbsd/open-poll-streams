@@ -1,3 +1,4 @@
+# Counts the answers of each changed poll once a tick, keeps the totals and broadcasts them.
 defmodule OpenPollStreams.Tally do
   @moduledoc """
   Counts answers at most once per interval per poll, caches the totals and

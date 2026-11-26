@@ -1,3 +1,4 @@
+# Tests of the voter page under each results setting.
 defmodule OpenPollStreamsWeb.PollLive.ShowTest do
   # async: false: answers, closing and the Tally share the test's sandbox
   # connection only in shared mode.

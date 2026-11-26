@@ -1,3 +1,4 @@
+# Tests of the error pages, including the 403 page.
 defmodule OpenPollStreamsWeb.ErrorHTMLTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

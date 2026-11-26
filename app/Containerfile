@@ -1,3 +1,5 @@
+# The recipe of the release image: a build stage and a slim runtime stage.
+#
 # This file is based on these images:
 #
 #   - https://hub.docker.com/r/hexpm/elixir/tags - for the builder image

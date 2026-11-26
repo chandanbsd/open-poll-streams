@@ -1,3 +1,5 @@
+# An override that puts Caddy in front of the app, for test-proxy.sh.
+#
 # Puts the production web server in front of the app, for deploy/server/test-proxy.sh. It is an
 # override of compose.yaml, so the stack of smoke.sh is untouched. Start it with both files:
 #

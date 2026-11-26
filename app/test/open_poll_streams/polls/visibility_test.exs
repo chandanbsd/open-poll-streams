@@ -1,3 +1,4 @@
+# Tests of the rule for who may see a poll's results, case by case.
 defmodule OpenPollStreams.Polls.VisibilityTest do
   use ExUnit.Case, async: true
 

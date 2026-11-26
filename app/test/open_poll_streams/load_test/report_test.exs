@@ -1,3 +1,4 @@
+# Tests of the load test report's arithmetic.
 defmodule OpenPollStreams.LoadTest.ReportTest do
   use ExUnit.Case, async: true
 

@@ -1,3 +1,4 @@
+# Tests of the close timer: wake-ups, retries, rescan and long waits.
 defmodule OpenPollStreams.CloseTimerTest do
   # async: false: the timer re-reads the poll in its own process, so it has to
   # share the test's sandbox connection.

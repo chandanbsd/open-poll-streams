@@ -1,3 +1,4 @@
+# Tests of the sign-in, log-out and password update controller.
 defmodule OpenPollStreamsWeb.AdminSessionControllerTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

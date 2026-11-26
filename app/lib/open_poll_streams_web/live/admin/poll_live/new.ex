@@ -1,3 +1,4 @@
+# The form that posts a poll.
 defmodule OpenPollStreamsWeb.Admin.PollLive.New do
   @moduledoc """
   The form that posts a poll. The results setting has no default and cannot be

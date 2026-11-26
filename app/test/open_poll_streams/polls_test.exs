@@ -1,3 +1,4 @@
+# Tests of creating and listing polls and the validation of a new poll.
 defmodule OpenPollStreams.PollsTest do
   use OpenPollStreams.DataCase, async: true
 

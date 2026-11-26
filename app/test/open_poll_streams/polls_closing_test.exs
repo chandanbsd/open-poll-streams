@@ -1,3 +1,4 @@
+# Tests of closing polls and the announcements that follow.
 defmodule OpenPollStreams.PollsClosingTest do
   # async: false: closing a poll wakes the Tally, which counts in its own
   # process and so needs the test's shared sandbox connection.

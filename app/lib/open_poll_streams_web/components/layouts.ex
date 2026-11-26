@@ -1,3 +1,4 @@
+# The page layouts: the admin layout, the voter layout, the flash group and the theme toggle.
 defmodule OpenPollStreamsWeb.Layouts do
   @moduledoc """
   This module holds layouts and related functionality

@@ -1,3 +1,4 @@
+# The voter page: the question, the answer form and the results when allowed.
 defmodule OpenPollStreamsWeb.PollLive.Show do
   @moduledoc """
   The voter page: the question, the answer form while the poll is open, and

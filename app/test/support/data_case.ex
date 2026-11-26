@@ -1,3 +1,4 @@
+# The base case for tests that use the database.
 defmodule OpenPollStreams.DataCase do
   @moduledoc """
   This module defines the setup for tests requiring

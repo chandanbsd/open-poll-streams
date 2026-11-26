@@ -1,3 +1,4 @@
+# Administrator sign-in and session handling: plugs, LiveView hooks and the remember-me cookie.
 defmodule OpenPollStreamsWeb.AdminAuth do
   use OpenPollStreamsWeb, :verified_routes
 

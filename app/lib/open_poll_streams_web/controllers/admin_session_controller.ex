@@ -1,3 +1,4 @@
+# The sign-in post, log-out and the password update.
 defmodule OpenPollStreamsWeb.AdminSessionController do
   use OpenPollStreamsWeb, :controller
 

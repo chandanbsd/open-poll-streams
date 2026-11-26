@@ -1,3 +1,4 @@
+# Production settings fixed at compile time: forced HTTPS that trusts the proxy's scheme header.
 import Config
 
 # Note we also include the path to a cache manifest

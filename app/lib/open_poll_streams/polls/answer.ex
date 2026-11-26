@@ -1,3 +1,4 @@
+# The answer schema: poll, option and time, nothing about the voter.
 defmodule OpenPollStreams.Polls.Answer do
   @moduledoc """
   One submitted answer. Holds the poll, the chosen option and the time, and

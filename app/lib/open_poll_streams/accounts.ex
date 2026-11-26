@@ -1,3 +1,4 @@
+# Administrators: look-up by email and password, creation, password change and session tokens.
 defmodule OpenPollStreams.Accounts do
   @moduledoc """
   The Accounts context.

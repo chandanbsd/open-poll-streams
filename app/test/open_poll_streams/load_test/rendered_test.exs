@@ -1,3 +1,4 @@
+# Tests of rebuilding a page from LiveView diffs.
 defmodule OpenPollStreams.LoadTest.RenderedTest do
   # The LiveView client keeps the page as a tree and merges each diff into it
   # (assets/js/phoenix_live_view/rendered.js: mutableMerge, doMutableMerge,

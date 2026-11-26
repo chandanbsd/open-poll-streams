@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Tests backup.sh and restore.sh and checks the units and the Caddyfile.
+#
 # Local check of deploy/server/backup.sh and restore.sh against the dev database (no server
 # needed).
 #

@@ -1,3 +1,4 @@
+# Saves one answer from the plain HTML form.
 defmodule OpenPollStreamsWeb.PollAnswerController do
   use OpenPollStreamsWeb, :controller
 

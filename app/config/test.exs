@@ -1,3 +1,4 @@
+# Test settings: a sandboxed database, a fast tally interval and no timer rescan.
 import Config
 
 # Only in tests, remove the complexity from the password hashing algorithm

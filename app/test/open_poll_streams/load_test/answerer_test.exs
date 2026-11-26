@@ -1,3 +1,4 @@
+# Tests of the load test's answer generator.
 defmodule OpenPollStreams.LoadTest.AnswererTest do
   use OpenPollStreamsWeb.ConnCase, async: false
 

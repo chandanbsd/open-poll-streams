@@ -1,3 +1,4 @@
+# A fixed-window hit counter in memory, used by the sign-in limit.
 defmodule OpenPollStreams.RateLimiter do
   @moduledoc """
   A fixed-window hit counter kept in ETS.

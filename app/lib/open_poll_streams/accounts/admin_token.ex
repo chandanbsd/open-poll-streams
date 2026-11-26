@@ -1,3 +1,4 @@
+# The session token schema: building a token and the query that checks it and its age.
 defmodule OpenPollStreams.Accounts.AdminToken do
   use Ecto.Schema
   import Ecto.Query

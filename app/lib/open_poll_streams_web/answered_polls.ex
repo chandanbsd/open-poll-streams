@@ -1,3 +1,4 @@
+# Remembers in the session cookie which polls this browser answered.
 defmodule OpenPollStreamsWeb.AnsweredPolls do
   @moduledoc """
   The polls this browser has answered, kept in the signed session cookie.

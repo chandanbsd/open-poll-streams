@@ -1,3 +1,4 @@
+# Test helpers that create polls.
 defmodule OpenPollStreams.PollsFixtures do
   @moduledoc """
   This module defines test helpers for creating

@@ -1,3 +1,4 @@
+# Tests of reading the datetime-local value as UTC.
 defmodule OpenPollStreamsWeb.Admin.LocalDatetimeTest do
   use ExUnit.Case, async: true
 

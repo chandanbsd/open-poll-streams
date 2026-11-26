@@ -1,3 +1,4 @@
+# Reads the production settings from environment variables when the app starts.
 import Config
 
 # config/runtime.exs is executed for all environments, including

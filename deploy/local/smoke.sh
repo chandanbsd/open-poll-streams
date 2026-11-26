@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Builds the release image, runs it and checks it through port 4000.
+#
 # Builds the release image, runs it with its database and checks the running app
 # through the published port. Exits 0 only if every check passes.
 #

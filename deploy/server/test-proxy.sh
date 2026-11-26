@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Checks the proxy trust model through the real Caddyfile in front of the release.
+#
 # Local check of the proxy trust model: the real deploy/server/Caddyfile in front of the
 # real release, in plain-HTTP mode (deploy/local/compose.proxy.yaml on top of compose.yaml,
 # Caddy in the app's network namespace as in the server's pod), with every check made through

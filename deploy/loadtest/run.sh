@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# One local load test: starts the stack, runs the tool, samples memory and CPU, writes the result.
+#
 # One local load test: starts the stack of deploy/local/compose.yaml, creates a
 # poll in the running release, runs `mix poll.loadtest` in the loadtest service,
 # samples the containers' memory (`podman stats`) and the Podman machine's memory

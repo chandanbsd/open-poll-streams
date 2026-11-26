@@ -1,3 +1,4 @@
+# The password change page.
 defmodule OpenPollStreamsWeb.AdminLive.Settings do
   use OpenPollStreamsWeb, :live_view
 

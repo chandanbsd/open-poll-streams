@@ -1,3 +1,4 @@
+# Tests of the answered-polls memory in the session.
 defmodule OpenPollStreamsWeb.AnsweredPollsTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

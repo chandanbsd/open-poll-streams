@@ -1,3 +1,4 @@
+# One simulated viewer: joins a poll page over a websocket and records the updates it gets.
 if Code.ensure_loaded?(Mint.WebSocket) do
   defmodule OpenPollStreams.LoadTest.Viewer do
     @moduledoc """

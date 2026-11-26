@@ -1,3 +1,4 @@
+# The mix poll.loadtest task: many viewers of one poll while answers arrive. Dev and test only.
 if Code.ensure_loaded?(Mint.WebSocket) do
   defmodule Mix.Tasks.Poll.Loadtest do
     @shortdoc "Local load test: many viewers of one poll while answers arrive"

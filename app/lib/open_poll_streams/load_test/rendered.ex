@@ -1,3 +1,4 @@
+# Rebuilds a LiveView page from the diffs a viewer receives, to read the totals.
 defmodule OpenPollStreams.LoadTest.Rendered do
   @moduledoc """
   The page of one LiveView, kept the way the LiveView JavaScript client keeps

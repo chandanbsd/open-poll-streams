@@ -1,3 +1,4 @@
+# The entry of every request: sockets, static files, client address, parsers, session and router.
 defmodule OpenPollStreamsWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :open_poll_streams
 

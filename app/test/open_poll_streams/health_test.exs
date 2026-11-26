@@ -1,3 +1,4 @@
+# Tests of the health check with a working and a failing database.
 defmodule OpenPollStreams.HealthTest do
   # async: false: the tests point the check at stand-in repos through the
   # application environment, which every test shares.

@@ -1,3 +1,4 @@
+# The commands that run in a release without Mix: migrate, and create administrators.
 defmodule OpenPollStreams.Release do
   @moduledoc """
   Used for executing DB release tasks when run in production without Mix

@@ -1,3 +1,4 @@
+# The Mix image: the Elixir image plus git and a C toolchain.
 ARG ELIXIR_VERSION
 ARG OTP_VERSION
 ARG DEBIAN_VERSION

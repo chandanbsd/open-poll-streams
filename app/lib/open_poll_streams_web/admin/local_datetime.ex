@@ -1,3 +1,4 @@
+# Reads the value of a datetime-local form field as a UTC time.
 defmodule OpenPollStreamsWeb.Admin.LocalDatetime do
   @moduledoc """
   Reads the value of an HTML `datetime-local` input as a UTC `DateTime`.

@@ -1,3 +1,4 @@
+# Tests of saving and counting answers, refusals and concurrency.
 defmodule OpenPollStreams.PollsAnswersTest do
   # async: false: the concurrency test shares one sandbox connection across tasks.
   use OpenPollStreams.DataCase, async: false

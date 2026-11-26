@@ -1,3 +1,4 @@
+# Tests of the administrator's pages: the list, the new poll form and the poll page.
 defmodule OpenPollStreamsWeb.Admin.PollLiveTest do
   # async: false: posting with a close time, closing and answering involve
   # processes that use the test's sandbox connection only in shared mode.

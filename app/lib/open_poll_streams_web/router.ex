@@ -1,3 +1,4 @@
+# The table of routes and their pipelines.
 defmodule OpenPollStreamsWeb.Router do
   use OpenPollStreamsWeb, :router
 

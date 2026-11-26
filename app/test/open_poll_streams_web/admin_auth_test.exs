@@ -1,3 +1,4 @@
+# Tests of sessions, tokens, the remember-me cookie and the LiveView hooks.
 defmodule OpenPollStreamsWeb.AdminAuthTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

@@ -1,3 +1,4 @@
+# An in-memory cache of polls with their options.
 defmodule OpenPollStreams.PollCache do
   @moduledoc """
   An ETS cache of polls with their options. A poll's question and options never

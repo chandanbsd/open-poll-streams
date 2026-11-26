@@ -1,3 +1,4 @@
+# Counts sign-in posts for each client address and answers 429 over the limit.
 defmodule OpenPollStreamsWeb.Plugs.LoginRateLimit do
   @moduledoc """
   Limits admin sign-in attempts per client IP. Every POST counts, whether or

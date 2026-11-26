@@ -1,3 +1,4 @@
+# Creates the polls and their options.
 defmodule OpenPollStreams.Repo.Migrations.CreatePolls do
   use Ecto.Migration
 

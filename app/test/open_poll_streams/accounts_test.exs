@@ -1,3 +1,4 @@
+# Tests of administrators: creation, look-up, passwords and session tokens.
 defmodule OpenPollStreams.AccountsTest do
   use OpenPollStreams.DataCase
 

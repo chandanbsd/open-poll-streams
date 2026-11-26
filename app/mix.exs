@@ -1,3 +1,4 @@
+# The project definition: dependencies, aliases and the OTP application.
 defmodule OpenPollStreams.MixProject do
   use Mix.Project
 

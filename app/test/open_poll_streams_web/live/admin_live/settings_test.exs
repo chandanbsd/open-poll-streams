@@ -1,3 +1,4 @@
+# Tests of the password change LiveView.
 defmodule OpenPollStreamsWeb.AdminLive.SettingsTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

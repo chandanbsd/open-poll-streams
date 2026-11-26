@@ -1,3 +1,4 @@
+# The load test's small keep-alive HTTP client with a cookie jar.
 if Code.ensure_loaded?(Mint.WebSocket) do
   defmodule OpenPollStreams.LoadTest.Http do
     @moduledoc """

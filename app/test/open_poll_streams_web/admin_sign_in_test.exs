@@ -1,3 +1,4 @@
+# Tests of the sign-in rules: no sign-up page, the same message for a wrong email or password.
 defmodule OpenPollStreamsWeb.AdminSignInTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

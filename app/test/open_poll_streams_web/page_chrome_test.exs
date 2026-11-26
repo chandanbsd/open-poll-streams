@@ -1,3 +1,4 @@
+# Tests that voter pages show no admin menu and no generator header.
 defmodule OpenPollStreamsWeb.PageChromeTest do
   # What every page wears around its content: the header, the title and the
   # navigation. The generator's marketing (Phoenix links, its version, its name

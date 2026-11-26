@@ -1,3 +1,4 @@
+# The release image with its database, and the load-test service.
 name: open-poll-streams-local
 
 # The release image with its database, for a run on this machine. Start it with

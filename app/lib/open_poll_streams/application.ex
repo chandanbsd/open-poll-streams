@@ -1,3 +1,4 @@
+# Starts the supervision tree: repo, PubSub, rate limiter, tally, cache, close timer and endpoint.
 defmodule OpenPollStreams.Application do
   # See https://elixir.hexdocs.pm/Application.html
   # for more information on OTP Applications

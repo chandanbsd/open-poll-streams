@@ -1,3 +1,4 @@
+# Refuses any load-test target that is not localhost, 127.0.0.1 or app.
 defmodule OpenPollStreams.LoadTest.Guard do
   @moduledoc """
   Keeps the load test on this machine (standard `load-testing.md`: a load test

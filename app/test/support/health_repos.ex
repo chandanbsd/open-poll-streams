@@ -1,3 +1,4 @@
+# Stand-in repos that make the health check succeed, fail or hang.
 defmodule OpenPollStreams.HealthRepos do
   @moduledoc """
   Stand-ins for the repo behind the health check.

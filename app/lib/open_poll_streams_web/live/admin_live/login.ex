@@ -1,3 +1,4 @@
+# The sign-in page.
 defmodule OpenPollStreamsWeb.AdminLive.Login do
   use OpenPollStreamsWeb, :live_view
 

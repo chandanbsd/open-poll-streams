@@ -1,3 +1,4 @@
+# Tests of the sign-in limit, including behind the proxy.
 defmodule OpenPollStreamsWeb.LoginRateLimitTest do
   use OpenPollStreamsWeb.ConnCase, async: false
 

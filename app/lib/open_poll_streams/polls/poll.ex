@@ -1,3 +1,4 @@
+# The poll schema and its one changeset, for a new poll.
 defmodule OpenPollStreams.Polls.Poll do
   use Ecto.Schema
   import Ecto.Changeset

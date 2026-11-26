@@ -1,3 +1,4 @@
+# Tests of the answer post: recorded, refused, tampered and forgery cases.
 defmodule OpenPollStreamsWeb.PollAnswerControllerTest do
   # async: false: answers and closing reach the Tally and the cache, which
   # share the test's sandbox connection only in shared mode.

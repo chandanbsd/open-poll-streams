@@ -1,3 +1,4 @@
+# Tests of GET /health.
 defmodule OpenPollStreamsWeb.HealthControllerTest do
   # async: false: the failure tests point the check at stand-in repos through
   # the application environment, and the logging tests change the logger level.

@@ -1,4 +1,5 @@
 #!/bin/sh
+# The release command that creates administrators from ADMIN_EMAILS.
 set -eu
 
 cd -P -- "$(dirname -- "$0")"

@@ -1,3 +1,5 @@
+# The settings common to every environment: sign-in limit, tally interval, endpoint and asset tools.
+#
 # This file is responsible for configuring your application
 # and its dependencies with the aid of the Config module.
 #

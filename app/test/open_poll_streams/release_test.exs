@@ -1,3 +1,4 @@
+# Tests of the release command that creates administrators.
 defmodule OpenPollStreams.ReleaseTest do
   use OpenPollStreams.DataCase, async: false
 

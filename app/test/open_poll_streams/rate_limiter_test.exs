@@ -1,3 +1,4 @@
+# Tests of the hit counter and its sweep.
 defmodule OpenPollStreams.RateLimiterTest do
   # Not async: ConnCase setup calls reset_all/0, which would clear these keys mid-test.
   use ExUnit.Case, async: false

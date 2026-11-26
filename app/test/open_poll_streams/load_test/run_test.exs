@@ -1,3 +1,4 @@
+# Tests of the load test against a real socket.
 defmodule OpenPollStreams.LoadTest.RunTest do
   # The tool against the real endpoint over a real socket: a viewer joins the
   # LiveView through the websocket, an answer worker posts the real form, and

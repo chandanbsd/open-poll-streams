@@ -1,3 +1,4 @@
+# Wakes the watchers of a poll when its close time arrives.
 defmodule OpenPollStreams.CloseTimer do
   @moduledoc """
   Wakes the watchers of a poll when its close time arrives.

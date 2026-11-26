@@ -1,3 +1,4 @@
+# The load test's answer generator: posts answers at a set rate.
 if Code.ensure_loaded?(Mint.WebSocket) do
   defmodule OpenPollStreams.LoadTest.Answerer do
     @moduledoc """

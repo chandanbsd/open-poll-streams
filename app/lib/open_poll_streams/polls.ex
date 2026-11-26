@@ -1,3 +1,4 @@
+# Creating, listing and closing polls, and saving and counting answers: the one place answers are written.
 defmodule OpenPollStreams.Polls do
   @moduledoc """
   Polls and their options: create, list, look up and close.

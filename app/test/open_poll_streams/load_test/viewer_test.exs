@@ -1,3 +1,4 @@
+# Tests of the simulated viewer.
 defmodule OpenPollStreams.LoadTest.ViewerTest do
   # async: false: the integration test below serves the endpoint over a real
   # socket, and the LiveView and the Tally use the test's shared sandbox

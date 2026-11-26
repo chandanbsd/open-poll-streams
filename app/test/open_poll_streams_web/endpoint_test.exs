@@ -1,3 +1,4 @@
+# Tests of the client address behind a proxy and of the health check's logging.
 defmodule OpenPollStreamsWeb.EndpointTest do
   # The app runs behind a reverse proxy, so the client address has to come from
   # the forwarded header. These requests go through the whole endpoint; the conn

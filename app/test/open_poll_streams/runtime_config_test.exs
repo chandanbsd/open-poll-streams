@@ -1,3 +1,4 @@
+# Tests of what runtime.exs requires and defaults.
 defmodule OpenPollStreams.RuntimeConfigTest do
   # The process environment is global, so this module runs alone (async: false) and puts every
   # variable that config/runtime.exs reads back exactly as it found it.

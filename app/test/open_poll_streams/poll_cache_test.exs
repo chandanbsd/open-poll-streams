@@ -1,3 +1,4 @@
+# Tests of the poll cache: one read per poll, invalidation and races.
 defmodule OpenPollStreams.PollCacheTest do
   # async: false: the PollCache process runs the query, so it has to share the
   # test's sandbox connection.

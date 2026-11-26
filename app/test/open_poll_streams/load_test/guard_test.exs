@@ -1,3 +1,4 @@
+# Tests of the load test's host guard, including look-alike hosts.
 defmodule OpenPollStreams.LoadTest.GuardTest do
   # The guard keeps the load test on this machine (standard load-testing.md).
   # These tests never put LOADTEST_ALLOW_HOSTED in the environment: the

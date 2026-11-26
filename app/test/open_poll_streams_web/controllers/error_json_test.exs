@@ -1,3 +1,4 @@
+# Tests of the JSON error responses.
 defmodule OpenPollStreamsWeb.ErrorJSONTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

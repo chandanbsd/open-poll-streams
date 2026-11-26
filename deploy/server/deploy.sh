@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Deploys one image tag on the server, and holds the handover steps.
+#
 # Deploys one image tag of the app on the server: pulls it, runs the migrations from it,
 # makes it the image of the app unit, restarts the unit and waits for /health.
 #

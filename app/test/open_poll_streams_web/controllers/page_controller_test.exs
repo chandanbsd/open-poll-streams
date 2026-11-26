@@ -1,3 +1,4 @@
+# Tests of the landing page.
 defmodule OpenPollStreamsWeb.PageControllerTest do
   # async: false: posting polls starts background work (the close timer and the
   # tally) that shares the test's sandbox connection only in shared mode.

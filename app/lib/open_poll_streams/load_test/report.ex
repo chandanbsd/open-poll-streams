@@ -1,3 +1,4 @@
+# Turns the viewers' timings into the load test report: lag, update pace and counts.
 defmodule OpenPollStreams.LoadTest.Report do
   @moduledoc """
   The numbers of a load-test run: percentiles, update lag, the most totals

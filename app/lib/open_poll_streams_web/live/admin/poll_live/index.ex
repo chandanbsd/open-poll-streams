@@ -1,3 +1,4 @@
+# The administrator's list of polls.
 defmodule OpenPollStreamsWeb.Admin.PollLive.Index do
   @moduledoc """
   The admin home: every poll, newest first. All admins see all polls.

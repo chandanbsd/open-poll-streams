@@ -1,3 +1,4 @@
+# Tests of the load test's HTTP client.
 defmodule OpenPollStreams.LoadTest.HttpTest do
   use ExUnit.Case, async: true
 

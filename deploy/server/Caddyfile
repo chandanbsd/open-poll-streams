@@ -1,3 +1,5 @@
+# The web server's configuration: HTTPS, the proxy to the app and the access log.
+#
 # Caddyfile: the web server of open-poll-streams. Caddy ends HTTPS, gets and renews the
 # certificate by itself, and proxies everything to the app on the same pod's loopback.
 #

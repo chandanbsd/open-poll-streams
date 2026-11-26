@@ -1,3 +1,4 @@
+# An administrator's page of one poll: link, live results and the close button.
 defmodule OpenPollStreamsWeb.Admin.PollLive.Show do
   @moduledoc """
   One poll for an admin: its voter link, its live results (always, whatever the

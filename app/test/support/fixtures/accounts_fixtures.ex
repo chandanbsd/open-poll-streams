@@ -1,3 +1,4 @@
+# Test helpers that create administrators.
 defmodule OpenPollStreams.AccountsFixtures do
   @moduledoc """
   This module defines test helpers for creating

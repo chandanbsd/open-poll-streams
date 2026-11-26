@@ -1,3 +1,4 @@
+# Tests of the sign-in LiveView.
 defmodule OpenPollStreamsWeb.AdminLive.LoginTest do
   use OpenPollStreamsWeb.ConnCase, async: true
 

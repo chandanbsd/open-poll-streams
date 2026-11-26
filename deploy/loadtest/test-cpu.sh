@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Checks the CPU arithmetic of run.sh without Podman.
+#
 # Checks the CPU arithmetic of run.sh without Podman: how a container's cgroup
 # cpu.stat and uptime are read, and how the average CPU over the answering window
 # is worked out from two readings. Exits 0 only if every check passes.

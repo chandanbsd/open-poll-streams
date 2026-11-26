@@ -1,3 +1,4 @@
+# The development compose file: the database and the Mix container.
 name: open-poll-streams-dev
 
 services:

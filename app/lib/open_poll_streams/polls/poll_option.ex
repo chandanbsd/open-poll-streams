@@ -1,3 +1,4 @@
+# The option schema: a label and its position.
 defmodule OpenPollStreams.Polls.PollOption do
   use Ecto.Schema
 

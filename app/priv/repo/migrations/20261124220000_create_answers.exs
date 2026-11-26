@@ -1,3 +1,4 @@
+# Creates the answers and the index that serves the count.
 defmodule OpenPollStreams.Repo.Migrations.CreateAnswers do
   use Ecto.Migration
 

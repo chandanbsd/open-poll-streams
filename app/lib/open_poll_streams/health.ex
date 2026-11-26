@@ -1,3 +1,4 @@
+# The database check behind GET /health.
 defmodule OpenPollStreams.Health do
   @moduledoc """
   The application's health check: can it still reach its database?

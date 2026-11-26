@@ -1,3 +1,4 @@
+# Development settings: the local database, code reloading, watchers and the dashboard route.
 import Config
 
 # Configure your database

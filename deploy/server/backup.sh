@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Dumps the database, keeps the newest dumps and copies the new one off the server.
+#
 # Dumps the production database to a gzip file, keeps the newest few dumps on the server
 # and copies the new one off the server. Run nightly by pg-backup.timer, or by hand.
 #

@@ -1,3 +1,4 @@
+# Tests of the tally: one count a tick, the cold cache and the topics.
 defmodule OpenPollStreams.TallyTest do
   # async: false: the Tally process runs the counts, so it has to share the
   # test's sandbox connection.
