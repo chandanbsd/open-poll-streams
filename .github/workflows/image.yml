@@ -6,8 +6,12 @@
 # moves to the new image only when the run is on the main branch. deploy.yml and deploy/server/deploy.sh
 # deploy one of these SHA tags.
 #
-# Triggers: push to main, and workflow_dispatch (a manual run; from any other branch it pushes only
-# the SHA tag, so a test build cannot move :main).
+# Trigger: workflow_dispatch only. A run that builds and stores an artifact is started by a person, so
+# a merge stores no image (docs/adr: image builds run by hand). Start it on the commit to deploy, wait
+# for it to finish, then run deploy.yml with that SHA. From any branch other than main it pushes only
+# the SHA tag, so a test build cannot move :main. If two runs are started on one branch while one is
+# running, GitHub keeps only the newest waiting run and drops the older, so the older SHA is never
+# built: start the next run after the earlier one has finished.
 #
 # Settings and secrets it needs: no secret of its own. It signs in to ghcr.io with the run's GITHUB_TOKEN,
 # which gets packages: write from the permissions below (so the repository's default workflow
@@ -19,8 +23,6 @@
 name: Image
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
