@@ -1,8 +1,9 @@
 # CI: the checks a pull request must pass.
 #
-# What it is: formatting, a warnings-as-errors compile, the tests and a Hex advisory audit of the
-# Phoenix app in app/. They run through the same Compose file and wrapper as local work
-# (deploy/dev/compose.yaml and deploy/dev/mix.sh), so CI and a laptop run the same commands.
+# What it is: the check of deploy/server/deploy.sh against stand-ins, then formatting, a
+# warnings-as-errors compile, the tests and a Hex advisory audit of the Phoenix app in app/. The app
+# checks run through the same Compose file and wrapper as local work (deploy/dev/compose.yaml and
+# deploy/dev/mix.sh), so CI and a laptop run the same commands.
 # Podman (rootless) is the engine. `podman compose` hands the work to a provider: on the GitHub-hosted
 # runner that is the Docker Compose 2.38.2 the runner image lists (no podman-compose is installed).
 #
@@ -66,6 +67,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # The real deploy.sh with stand-in podman and systemctl: no container, no server and no secret,
+      # so it runs before the slow steps and fails fast.
+      - name: Check deploy.sh against stand-ins
+        run: bash deploy/server/test-deploy.sh
 
       # Diagnostic only, never fails. The first run on GitHub shows here which of the facts this
       # workflow depends on hold: Podman's network backend (container names such as "db" must
