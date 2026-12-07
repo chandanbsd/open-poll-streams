@@ -1,0 +1,7 @@
+# Quadlet volume: Caddy's data folder, which holds the HTTPS certificate and its account key.
+#
+# Installed in ~/.config/containers/systemd/ of the service user. It must outlive the web
+# container: without it every restart would ask the certificate authority for a new
+# certificate, and Let's Encrypt limits how many it issues per domain per week.
+[Volume]
+VolumeName=open-poll-streams-caddy

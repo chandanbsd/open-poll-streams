@@ -1,0 +1,40 @@
+# Quadlet unit: the web server container (Caddy, HTTPS). Rootless: a user unit of the service user.
+#
+# Installed in ~/.config/containers/systemd/ of the service user. Quadlet generates
+# open-poll-streams-web.service from it. It joins the pod open-poll-streams
+# (open-poll-streams.pod), and the pod, not this unit, publishes ports 80 and 443, over TCP only
+# (see the pod file for why the pod keeps each visitor's address, why there is no HTTP/3, and for
+# the sysctl drop-in that lets a rootless user publish them). Caddy reaches the app at 127.0.0.1:4000 inside the pod.
+#
+# Caddy 2.11.9 is the version in deploy/dev/versions.env (CADDY_VERSION), and
+# deploy/server/test-backup.sh fails if the two differ. No AutoUpdate: image changes are made by
+# hand (change the tag here, reinstall the file, daemon-reload and restart the unit).
+[Unit]
+Description=open-poll-streams web server (Caddy)
+# The app is wanted but not required: Caddy answers 502 while the app is down, and keeps the
+# certificate and the port while the app restarts.
+Wants=open-poll-streams-app.service
+After=open-poll-streams-app.service
+
+[Container]
+ContainerName=open-poll-streams-web
+Image=docker.io/library/caddy:2.11.9
+# SITE_ADDRESS (the domain name) comes from web.env; the Caddyfile reads it. This is the one
+# container that faces the internet, and it shares the pod's loopback with the database, so it
+# gets this file and no other: no secret key, no database password, no DATABASE_URL.
+EnvironmentFile=%h/.config/open-poll-streams/web.env
+Pod=open-poll-streams.pod
+# :ro because Caddy never writes to it; Z gives the file its own SELinux label where SELinux is on
+Volume=%h/.config/open-poll-streams/Caddyfile:/etc/caddy/Caddyfile:ro,Z
+# The certificate and its account key
+Volume=open-poll-streams-caddy.volume:/data
+# The access logs (the Caddyfile sets how they roll and how long rolled files are kept)
+Volume=open-poll-streams-caddy-logs.volume:/var/log/caddy
+# The default limit of 1024 open files would cap Caddy at about a thousand connections.
+Ulimit=nofile=65536:65536
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

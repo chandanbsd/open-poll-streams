@@ -1,0 +1,28 @@
+# An override that puts Caddy in front of the app, for test-proxy.sh.
+#
+# Puts the production web server in front of the app, for deploy/server/test-proxy.sh. It is an
+# override of compose.yaml, so the stack of smoke.sh is untouched. Start it with both files:
+#
+#   SECRET_KEY_BASE="$(openssl rand -base64 48)" podman compose \
+#     --env-file deploy/dev/versions.env -f deploy/local/compose.yaml \
+#     -f deploy/local/compose.proxy.yaml up -d --build
+#
+# Caddy joins the app's network namespace (network_mode), the way the containers of the server's
+# pod share one, so the real deploy/server/Caddyfile, unmodified, reaches the app at
+# 127.0.0.1:4000. A container in another's namespace cannot publish ports, so the one published
+# port, 8080 (Caddy's, with SITE_ADDRESS=http://:8080, which needs no certificate), is declared
+# on the app service.
+services:
+  app:
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  web:
+    image: docker.io/library/caddy:${CADDY_VERSION}
+    network_mode: "service:app"
+    environment:
+      SITE_ADDRESS: "http://:8080"
+    volumes:
+      - ../server/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - app

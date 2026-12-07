@@ -1,0 +1,19 @@
+<%!-- The landing page: the name, one sentence and a sign-in link. --%>
+<Layouts.flash_group flash={@flash} />
+<main id="landing" class="px-4 py-16 sm:px-6 sm:py-28 lg:px-8">
+  <div class="mx-auto max-w-xl space-y-6">
+    <h1 class="text-3xl font-semibold tracking-tight">OpenPollStreams</h1>
+    <p class="leading-7 text-base-content/70">
+      Polls are answered through a link that their administrators share.
+    </p>
+    <%= if @current_scope do %>
+      <.link id="admin-polls-link" href={~p"/admin"} class="btn btn-primary">
+        Go to the admin page
+      </.link>
+    <% else %>
+      <.link id="admin-sign-in" href={~p"/admins/log-in"} class="btn btn-primary">
+        Administrator sign in
+      </.link>
+    <% end %>
+  </div>
+</main>

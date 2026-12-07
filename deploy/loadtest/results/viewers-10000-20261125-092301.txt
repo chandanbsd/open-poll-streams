@@ -1,0 +1,302 @@
+# load test 2026-11-25 09:26:01 -0500  commit d98135e
+# 10000 viewers, 20 answers/s, 60s, extra options: 
+# poll d1baaffa-3fc9-4225-96d6-02f9a47b6be4, mix poll.loadtest exit status 0
+
+## the task's output
+ Container open-poll-streams-local-db-1 Running 
+ Container open-poll-streams-local-app-1 Running 
+ Container open-poll-streams-local-db-1 Waiting 
+ Container open-poll-streams-local-db-1 Healthy 
+ Container open-poll-streams-local-loadtest-run Creating 
+ Container open-poll-streams-local-loadtest-run Created 
+== load test
+target: http://app:4000 as host localhost (X-Forwarded-Proto https)
+poll: d1baaffa-3fc9-4225-96d6-02f9a47b6be4
+viewers: 10000 (20 sampled), ramp 100/s
+answers: 20.0/s for 60s, then 3s to settle
+open_poll_streams application running in this process: false
+open files allowed (ulimit -n): 65536, Erlang port limit: 65536
+
+viewers joined: 10000, failed: 0
+answering with 1 of 1 worker(s)
+answers done, settling 3s
+
+viewers requested: 10000
+connected: 10000
+join failures: 0
+dropped after joining: 0
+answers posted ok: 1198
+answers failed (not 2xx/3xx): 0
+sampled viewers: 20
+update lag ms, saved answer to first sampled total at least N: p50 830, p95 1289, p99 1496
+answers no sampled viewer ever showed: 0
+update pace: FAIL
+  shortest gap between a viewer's consecutive updates: 710 ms, longest 1703, over 500000 gaps
+  viewers with a gap shorter than 900 ms: 1587 of 10000 (PASS means at most about one totals update per second per viewer)
+heartbeats sent: 33607, acknowledged by the server: 33571
+totals updates per viewer: min 51, median 51, max 51
+final total shown by sampled viewers:
+  1198 (20 viewers)
+answer workers: 1, achieved 20.0 answers/s (asked for 20.0/s)
+note: viewers, answers and the app share one machine, so these numbers are a floor on trouble, not a release gate
+
+## stored answers in the database after the run: 1198
+## answers the generator counted as posted ok: 1198
+## stored count vs posted ok: MATCH
+## stored count vs the totals the sampled viewers ended on (1198): MATCH
+## update pace, at most about one totals update per second per viewer: FAIL
+
+## CPU: average over the answering window (cgroup cpu.stat usage_usec at the first and the last answer; 100% is one core of the 4-CPU machine, shared by the stack, the generator and the dev database)
+app: 69.5% of one core over 60.0 s
+db: 2.2% of one core over 60.0 s
+loadtest: 54.2% of one core over 60.0 s
+
+## machine memory (free -m) before the run
+               total        used        free      shared  buff/cache   available
+Mem:            7906        1019        5877          76        1249        6886
+Swap:              0           0           0
+
+## podman stats memory and machine memory every 4 s during the run
+--- 09:23:12
+open-poll-streams-dev-db-1 mem 32.77MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 46.43MB / 8.29GB (0.56%)
+open-poll-streams-local-app-1 mem 163.5MB / 8.29GB (1.97%)
+Mem:            7906        1036        5860          79        1252        6870
+--- 09:23:16
+open-poll-streams-dev-db-1 mem 32.77MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.06MB / 8.29GB (0.57%)
+open-poll-streams-local-app-1 mem 224.6MB / 8.29GB (2.71%)
+open-poll-streams-local-loadtest-run mem 98.23MB / 2.517GB (3.90%)
+Mem:            7906        1136        5754          88        1267        6769
+--- 09:23:20
+open-poll-streams-dev-db-1 mem 32.77MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.06MB / 8.29GB (0.57%)
+open-poll-streams-local-app-1 mem 297.9MB / 8.29GB (3.59%)
+open-poll-streams-local-loadtest-run mem 134.9MB / 2.517GB (5.36%)
+Mem:            7906        1150        5740          88        1268        6755
+--- 09:23:25
+open-poll-streams-dev-db-1 mem 32.78MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.1MB / 8.29GB (0.57%)
+open-poll-streams-local-app-1 mem 372.2MB / 8.29GB (4.49%)
+open-poll-streams-local-loadtest-run mem 169.7MB / 2.517GB (6.74%)
+Mem:            7906        1245        5645          88        1268        6660
+--- 09:23:29
+open-poll-streams-dev-db-1 mem 32.78MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.98MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 433.7MB / 8.29GB (5.23%)
+open-poll-streams-local-loadtest-run mem 205.2MB / 2.517GB (8.15%)
+Mem:            7906        1402        5479          89        1278        6503
+--- 09:23:33
+open-poll-streams-dev-db-1 mem 32.78MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.96MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 453.1MB / 8.29GB (5.46%)
+open-poll-streams-local-loadtest-run mem 239.1MB / 2.517GB (9.50%)
+Mem:            7906        1387        5494          89        1279        6518
+--- 09:23:38
+open-poll-streams-dev-db-1 mem 32.79MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.97MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 477.3MB / 8.29GB (5.76%)
+open-poll-streams-local-loadtest-run mem 272.5MB / 2.517GB (10.83%)
+Mem:            7906        1473        5403          89        1284        6432
+--- 09:23:42
+open-poll-streams-dev-db-1 mem 32.78MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.97MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 493.2MB / 8.29GB (5.95%)
+open-poll-streams-local-loadtest-run mem 308.1MB / 2.517GB (12.24%)
+Mem:            7906        1528        5347          89        1285        6377
+--- 09:23:47
+open-poll-streams-dev-db-1 mem 32.79MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 47.97MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 510.5MB / 8.29GB (6.16%)
+open-poll-streams-local-loadtest-run mem 343.3MB / 2.517GB (13.64%)
+Mem:            7906        1509        5367          89        1286        6396
+--- 09:23:51
+open-poll-streams-dev-db-1 mem 32.79MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.02MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 527.8MB / 8.29GB (6.37%)
+open-poll-streams-local-loadtest-run mem 379.6MB / 2.517GB (15.08%)
+Mem:            7906        1595        5276          89        1291        6310
+--- 09:23:55
+open-poll-streams-dev-db-1 mem 32.79MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.02MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 549.6MB / 8.29GB (6.63%)
+open-poll-streams-local-loadtest-run mem 415.5MB / 2.517GB (16.51%)
+Mem:            7906        1696        5174          89        1291        6209
+--- 09:24:00
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.02MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 581.8MB / 8.29GB (7.02%)
+open-poll-streams-local-loadtest-run mem 451.1MB / 2.517GB (17.92%)
+Mem:            7906        1720        5152          89        1290        6185
+--- 09:24:04
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.03MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 581.3MB / 8.29GB (7.01%)
+open-poll-streams-local-loadtest-run mem 485.8MB / 2.517GB (19.30%)
+Mem:            7906        1732        5139          89        1291        6173
+--- 09:24:08
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.03MB / 8.29GB (0.58%)
+open-poll-streams-local-app-1 mem 595.6MB / 8.29GB (7.18%)
+open-poll-streams-local-loadtest-run mem 521.3MB / 2.517GB (20.71%)
+Mem:            7906        1771        5100          89        1292        6134
+--- 09:24:12
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.88MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 619.2MB / 8.29GB (7.47%)
+open-poll-streams-local-loadtest-run mem 557.2MB / 2.517GB (22.14%)
+Mem:            7906        1870        5000          90        1294        6035
+--- 09:24:17
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.89MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 637MB / 8.29GB (7.68%)
+open-poll-streams-local-loadtest-run mem 594.5MB / 2.517GB (23.62%)
+Mem:            7906        1899        4966          90        1299        6006
+--- 09:24:21
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.89MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 662.2MB / 8.29GB (7.99%)
+open-poll-streams-local-loadtest-run mem 633.2MB / 2.517GB (25.16%)
+Mem:            7906        1941        4920          90        1304        5964
+--- 09:24:25
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.89MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 673.4MB / 8.29GB (8.12%)
+open-poll-streams-local-loadtest-run mem 668.9MB / 2.517GB (26.58%)
+Mem:            7906        1973        4888          90        1305        5932
+--- 09:24:30
+open-poll-streams-dev-db-1 mem 33.74MB / 8.29GB (0.41%)
+open-poll-streams-local-db-1 mem 49.73MB / 8.29GB (0.60%)
+open-poll-streams-local-app-1 mem 697.9MB / 8.29GB (8.42%)
+open-poll-streams-local-loadtest-run mem 707.7MB / 2.517GB (28.12%)
+Mem:            7906        2052        4808          90        1306        5853
+--- 09:24:34
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.9MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 725.2MB / 8.29GB (8.75%)
+open-poll-streams-local-loadtest-run mem 745.1MB / 2.517GB (29.61%)
+Mem:            7906        2121        4739          90        1306        5784
+--- 09:24:39
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.89MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 738.7MB / 8.29GB (8.91%)
+open-poll-streams-local-loadtest-run mem 784.3MB / 2.517GB (31.17%)
+Mem:            7906        2193        4662          90        1311        5712
+--- 09:24:43
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.89MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 743.2MB / 8.29GB (8.96%)
+open-poll-streams-local-loadtest-run mem 821.6MB / 2.517GB (32.65%)
+Mem:            7906        2180        4675          90        1312        5725
+--- 09:24:47
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.89MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 756.2MB / 8.29GB (9.12%)
+open-poll-streams-local-loadtest-run mem 860.7MB / 2.517GB (34.20%)
+Mem:            7906        2283        4568          90        1317        5622
+--- 09:24:52
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 48.9MB / 8.29GB (0.59%)
+open-poll-streams-local-app-1 mem 775.2MB / 8.29GB (9.35%)
+open-poll-streams-local-loadtest-run mem 901MB / 2.517GB (35.80%)
+Mem:            7906        2297        4550          90        1322        5609
+--- 09:24:56
+open-poll-streams-dev-db-1 mem 32.8MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 49.91MB / 8.29GB (0.60%)
+open-poll-streams-local-app-1 mem 806.5MB / 8.29GB (9.73%)
+open-poll-streams-local-loadtest-run mem 938.2MB / 2.517GB (37.28%)
+Mem:            7906        2386        4455          90        1327        5519
+--- 09:25:00
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 53.62MB / 8.29GB (0.65%)
+open-poll-streams-local-app-1 mem 1.33GB / 8.29GB (16.05%)
+open-poll-streams-local-loadtest-run mem 1.181GB / 2.517GB (46.93%)
+Mem:            7906        3170        3671          90        1328        4735
+--- 09:25:05
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 53.75MB / 8.29GB (0.65%)
+open-poll-streams-local-app-1 mem 1.641GB / 8.29GB (19.79%)
+open-poll-streams-local-loadtest-run mem 1.27GB / 2.517GB (50.47%)
+Mem:            7906        3591        3250          90        1328        4314
+--- 09:25:09
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.38MB / 8.29GB (0.66%)
+open-poll-streams-local-app-1 mem 1.914GB / 8.29GB (23.09%)
+open-poll-streams-local-loadtest-run mem 1.429GB / 2.517GB (56.78%)
+Mem:            7906        4002        2839          90        1329        3903
+--- 09:25:13
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 53.98MB / 8.29GB (0.65%)
+open-poll-streams-local-app-1 mem 2.088GB / 8.29GB (25.19%)
+open-poll-streams-local-loadtest-run mem 1.542GB / 2.517GB (61.29%)
+Mem:            7906        4297        2544          90        1329        3609
+--- 09:25:18
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.05MB / 8.29GB (0.65%)
+open-poll-streams-local-app-1 mem 2.191GB / 8.29GB (26.43%)
+open-poll-streams-local-loadtest-run mem 1.646GB / 2.517GB (65.42%)
+Mem:            7906        4374        2466          90        1329        3531
+--- 09:25:22
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.37MB / 8.29GB (0.66%)
+open-poll-streams-local-app-1 mem 2.261GB / 8.29GB (27.28%)
+open-poll-streams-local-loadtest-run mem 1.623GB / 2.517GB (64.50%)
+Mem:            7906        4541        2299          90        1329        3364
+--- 09:25:27
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.46MB / 8.29GB (0.66%)
+open-poll-streams-local-app-1 mem 2.277GB / 8.29GB (27.47%)
+open-poll-streams-local-loadtest-run mem 1.524GB / 2.517GB (60.56%)
+Mem:            7906        4402        2438          90        1329        3503
+--- 09:25:31
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.46MB / 8.29GB (0.66%)
+open-poll-streams-local-app-1 mem 2.284GB / 8.29GB (27.55%)
+open-poll-streams-local-loadtest-run mem 1.554GB / 2.517GB (61.74%)
+Mem:            7906        4373        2468          91        1329        3532
+--- 09:25:36
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.47MB / 8.29GB (0.66%)
+open-poll-streams-local-app-1 mem 2.307GB / 8.29GB (27.83%)
+open-poll-streams-local-loadtest-run mem 1.642GB / 2.517GB (65.24%)
+Mem:            7906        4561        2279          91        1329        3344
+--- 09:25:40
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.29MB / 8.29GB (0.65%)
+open-poll-streams-local-app-1 mem 2.315GB / 8.29GB (27.92%)
+open-poll-streams-local-loadtest-run mem 1.707GB / 2.517GB (67.82%)
+Mem:            7906        4576        2264          91        1329        3329
+--- 09:25:44
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 54.37MB / 8.29GB (0.66%)
+open-poll-streams-local-app-1 mem 2.324GB / 8.29GB (28.03%)
+open-poll-streams-local-loadtest-run mem 1.586GB / 2.517GB (63.02%)
+Mem:            7906        4480        2360          91        1329        3425
+--- 09:25:49
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 55.55MB / 8.29GB (0.67%)
+open-poll-streams-local-app-1 mem 2.327GB / 8.29GB (28.07%)
+open-poll-streams-local-loadtest-run mem 1.557GB / 2.517GB (61.87%)
+Mem:            7906        4385        2455          91        1331        3520
+--- 09:25:53
+open-poll-streams-dev-db-1 mem 32.89MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 55.41MB / 8.29GB (0.67%)
+open-poll-streams-local-app-1 mem 2.337GB / 8.29GB (28.19%)
+open-poll-streams-local-loadtest-run mem 1.586GB / 2.517GB (63.04%)
+Mem:            7906        4498        2341          91        1331        3407
+--- 09:25:58
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 55.42MB / 8.29GB (0.67%)
+open-poll-streams-local-app-1 mem 2.338GB / 8.29GB (28.21%)
+open-poll-streams-local-loadtest-run mem 1.638GB / 2.517GB (65.09%)
+Mem:            7906        4478        2361          91        1331        3427
+
+## machine memory after the run
+               total        used        free      shared  buff/cache   available
+Mem:            7906        1492        5355          79        1302        6413
+Swap:              0           0           0
+
+## podman stats memory after the run, before teardown
+open-poll-streams-dev-db-1 mem 32.88MB / 8.29GB (0.40%)
+open-poll-streams-local-db-1 mem 55.41MB / 8.29GB (0.67%)
+open-poll-streams-local-app-1 mem 843MB / 8.29GB (10.17%)

@@ -34,6 +34,30 @@ technologies:
   - name: GitHub Actions
     level: beginner
     compare_with: none
+  - name: Caddy
+    level: beginner
+    compare_with: none
+  - name: Docker Compose files
+    level: beginner
+    compare_with: none
+  - name: Bash scripts
+    level: beginner
+    compare_with: none
+  - name: Tailwind CSS and daisyUI
+    level: beginner
+    compare_with: none
+  - name: HEEx templates
+    level: beginner
+    compare_with: none
+  - name: systemd and Quadlet
+    level: beginner
+    compare_with: none
+  - name: Mermaid
+    level: beginner
+    compare_with: none
+  - name: LiveView in the browser
+    level: beginner
+    compare_with: none
 ---
 
 # Reader profile
@@ -66,7 +90,7 @@ A `level` tells a document how much to explain to that reader:
 
 Read for this repository, the header says:
 
-- **Beginner:** every entry. That is the technologies Elixir, Phoenix and LiveView, Ecto and PostgreSQL, Podman, Vultr and GitHub Actions, and the knowledge areas real-time web applications, concurrency on the BEAM, relational data and PostgreSQL, containers and server operations, CI/CD, and web security and abuse resistance. A document explains each from the first line of syntax.
+- **Beginner:** every entry. That is the technologies Elixir, Phoenix and LiveView, Ecto and PostgreSQL, Podman, Vultr, GitHub Actions, Caddy, Docker Compose files, Bash scripts, Tailwind CSS and daisyUI, HEEx templates, systemd and Quadlet, Mermaid and LiveView in the browser, and the knowledge areas real-time web applications, concurrency on the BEAM, relational data and PostgreSQL, containers and server operations, CI/CD, and web security and abuse resistance. A document explains each from the first line of syntax.
 - **Average and advanced:** no entry.
 
 The levels decide only which basics get explained. Detail is always at its maximum and the architecture is always fully documented, so the profile never changes the code, the scope or the architecture. Because: a reader's level shapes the documents only and never lowers what is built.

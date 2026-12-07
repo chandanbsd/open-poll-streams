@@ -1,0 +1,74 @@
+# The web server's configuration: HTTPS, the proxy to the app and the access log.
+#
+# Caddyfile: the web server of open-poll-streams. Caddy ends HTTPS, gets and renews the
+# certificate by itself, and proxies everything to the app on the same pod's loopback.
+#
+# Installed as ~/.config/open-poll-streams/Caddyfile of the service user and mounted read-only
+# into the web container (open-poll-streams-web.container). deploy/local/compose.proxy.yaml
+# mounts this same file with SITE_ADDRESS=http://:8080 for deploy/server/test-proxy.sh.
+#
+# SITE_ADDRESS is the domain name, from web.env. A bare domain turns on automatic HTTPS:
+# Caddy listens on 80 (redirects to HTTPS and answers certificate checks) and 443.
+{
+	# Caddy's admin API would listen on 127.0.0.1:2019, and the app and the database share the
+	# pod's network namespace, so either of them could reach it and reconfigure Caddy. Off.
+	# Without it `caddy reload` does not work: after a change to this file, restart the unit
+	# (systemctl --user restart open-poll-streams-web.service).
+	admin off
+
+	# HTTP/1.1 and HTTP/2 only. HTTP/3 would need 443/udp, which the pod does not publish (see
+	# open-poll-streams.pod for why), and without this Caddy would still advertise it with an
+	# Alt-Svc header that browsers would try and fall back from. (trusted_proxies would also go
+	# in this block; it stays unset on purpose, see the site block below.)
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$SITE_ADDRESS} {
+	# Access logs, as JSON, in a file that Caddy rolls every day at 00:00 (in the container's
+	# time zone, which is UTC because nothing sets TZ) and also at 10 MiB, compressing what it
+	# rolled. They hold visitors' IP addresses, so they are kept short: rolled files older than
+	# 5 days (120h) are deleted, and at most 30 are kept whatever their age.
+	#
+	# Measured with caddy:2.11.9 (not promised by its docs):
+	# - roll_at rolls on a timer, at the set time, with no request since the last roll;
+	#   roll_interval, by contrast, rolls on the first write after its interval.
+	# - That roll also deletes the rolled files older than roll_keep_for, judged by the age
+	#   the file has at the roll. With 120h, at a roll on 2026-11-25 07:06, files 10 days
+	#   7 hours, 6 days 1 hour and 5 days 7 hours old were deleted and files 4 days 8 hours
+	#   and 1 day 1 hour old were kept (with 144h: 24 days, 7 days and 6 days 1 hour old were
+	#   deleted and 4 days 19 hours and 1 day old were kept).
+	# Derived from the daily roll and that cutoff, not measured: a line written x after 00:00
+	# is rolled out at the next 00:00, so the file being written holds at most one day of
+	# lines. Its rolled file reaches 120h of age at the roll 5 days after that, give or take
+	# the milliseconds the roll takes. If the clean-up deletes it then, the line lived 5 to
+	# 6 days; if a file exactly at the cutoff survives one more roll, 6 to 7 days. So a line
+	# lives at most about 7 days.
+	# Not measured: which of the two happens at exactly the cutoff, and what happens when
+	# Caddy is stopped at 00:00. This is not a hard bound.
+	# (Caddy redacts the Cookie and Set-Cookie headers in these logs by default.)
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 10MiB
+			roll_at 00:00
+			roll_keep 30
+			roll_keep_for 120h
+		}
+		format json
+	}
+
+	# The app is in the same pod, so it is on this container's own loopback, port 4000.
+	# WebSockets (LiveView) need nothing more here: Caddy's reverse_proxy docs say it proxies
+	# them by itself, and responses stream without buffering settings for this app.
+	#
+	# Deliberately no trusted_proxies, in this block or in the global options. With it unset,
+	# Caddy ignores any X-Forwarded-For the client sent and REPLACES it with the address the
+	# connection came from: the visitor's own address, which the pod's pasta keeps (a request
+	# made on the server itself shows the server's own address or pasta's 169.254.1.2). The app
+	# trusts the leftmost entry of that header for the sign-in limit, so the proxy must replace
+	# it and never append to it; test-proxy.sh checks that it does.
+	#
+	# The security headers are Phoenix's own, so none are added here.
+	reverse_proxy 127.0.0.1:4000
+}

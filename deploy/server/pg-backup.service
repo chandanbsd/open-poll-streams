@@ -1,0 +1,17 @@
+# systemd user unit: one backup run (pg_dump, keep the newest dumps, copy the new one off the server).
+#
+# Installed in ~/.config/systemd/user/ of the service user and started by pg-backup.timer
+# (rootless: systemctl --user). backup.sh must be installed at ~/.local/bin/backup.sh. Its
+# settings are in ~/.config/open-poll-streams/backup.env (backup.env.example); the "-" lets the
+# unit start without the file, so backup.sh itself fails with its clear message about the
+# copy command. A failed run shows in: systemctl --user status pg-backup.service
+[Unit]
+Description=open-poll-streams database backup
+After=open-poll-streams-db.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/open-poll-streams/backup.env
+ExecStart=%h/.local/bin/backup.sh
+# A copy command that hangs must not hang the backups for good.
+TimeoutStartSec=1h
