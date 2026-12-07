@@ -12,6 +12,9 @@
 # (Settings > Environments > production):
 #   - Required reviewers on that environment: the manual gate. Without them anyone who can run
 #     workflows can deploy.
+#   - Deployment branches limited to main on that environment. image.yml run by hand pushes an image
+#     built from any branch, and a branch could change this file: only main's copy of the workflow
+#     may read the secrets below.
 #   - DEPLOY_HOST      the server's address or name, exactly as DEPLOY_HOST_KEY names it.
 #   - DEPLOY_USER      the service user (rootless Podman, lingering on) that deploy.sh runs as.
 #   - DEPLOY_SSH_KEY   the private key of a dedicated, passphrase-less deploy key whose public half is
