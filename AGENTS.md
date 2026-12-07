@@ -4,7 +4,7 @@ This is the primary instruction for working in this repository. Each rule in it 
 
 ## Who and what
 
-`open-poll-streams` is a single-tenant, real-time polling web application, built with Elixir and Phoenix. Administrators, seeded into the SQLite database, post polls: a poll is a question with n options. Anonymous visitors answer without logging in, and each answer is recorded and shown in real time. The application runs in Podman containers, is hosted on Vultr and is delivered through CI/CD pipelines. It is a real production project, with a smaller pilot first and a wider launch after it, and it is the first project built on the baseline.
+`open-poll-streams` is a single-tenant, real-time polling web application, built with Elixir and Phoenix. Administrators, seeded into the PostgreSQL database, post polls: a poll is a question with n options. Anonymous visitors answer without logging in, and each answer is recorded and shown in real time. The application runs in Podman containers, is hosted on Vultr and is delivered through CI/CD pipelines. It is a real production project, with a smaller pilot first and a wider launch after it, and it is the first project built on the baseline.
 
 The Software Engineer is Chandan. They decide in this repository. [working-with-the-engineer.md](docs/agents/working-with-the-engineer.md) lists what they decide and what you decide yourself.
 
@@ -92,7 +92,8 @@ This is the repository as its bootstrap commit leaves it. Folders appear as the 
 
 - `docs/` holds the documents:
   - [docs/reader-profile.md](docs/reader-profile.md) records who the documents are written for.
-  - `docs/standards/` holds the standards, the preferences the Software Engineer has approved, each with its reason, scope, date and source. Read it before you generate code. Because: the standards and the ADRs are the only documents that drive code, and the skills run untouched, so this pointer is how the standards reach you. The docs agent cites them in the lessons it writes. [docs/standards/README.md](docs/standards/README.md) explains how the folder fills.
+  - `docs/standards/` holds the standards, the preferences the Software Engineer has approved, each with its reason, scope, date and source. Read it at the start of every task, and again before you generate code. Because: the standards and the ADRs are the only documents that drive code, and the skills run untouched, so this pointer is how the standards reach you. A standard can also limit what you read or do before any code exists, as the context-isolation standard does. The docs agent cites them in the lessons it writes. [docs/standards/README.md](docs/standards/README.md) explains how the folder fills.
+  - [docs/deferred.md](docs/deferred.md) tracks the decisions and requests the Software Engineer has set aside to circle back to, each with what applies in the meantime.
   - `docs/agents/` holds the playbooks listed above. A playbook holds no Markdown link and names another file in backticks. Because: the playbooks are replaced on update in every project, and a project does not hold some of the files they name, the baseline's own standard, so a link would break there while a name in backticks cannot.
   - `docs/adr/` holds the ADRs, one file for each decision, with the options that were explored. It appears when the first draft is written, and the docs agent reviews and numbers each draft.
   - `docs/superpowers/` holds the specs and plans that the superpowers skills produce, kept as the skills produced them (rule 3). It appears when the first spec is written.
