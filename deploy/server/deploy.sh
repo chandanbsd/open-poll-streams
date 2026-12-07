@@ -204,7 +204,7 @@ image="$IMAGE_REPOSITORY:$tag"
 
 say "pulling $image"
 podman pull --quiet "$image" >/dev/null ||
-  die "could not pull $image. The tag may not exist (CI pushes one tag per commit, the git SHA), or this user may need 'podman login ghcr.io'. Nothing was changed."
+  die "could not pull $image. The tag may not exist (images are built only when image.yml is run by hand, and the tag is the git SHA it ran on), or this user may need 'podman login ghcr.io'. Nothing was changed."
 
 say "making sure the database unit is running"
 systemctl --user start "$DB_UNIT" ||
