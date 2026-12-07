@@ -9,9 +9,10 @@
 # scratch HOME, so no real container, image, unit, env file or recorded tag is touched. The
 # stand-ins log every call and keep a tiny image store, so each case checks the exit status, what
 # was called and in which order, what was not called, and the tags that were recorded: a first and
-# a second deploy, a health check that passes late, wrong usage, a pull, a database unit, a
-# migration, a restart and a health check that fail, a container left on the old image, the deploy
-# lock, and that deploy.yml accepts and refuses the same image tags as deploy.sh.
+# a second deploy, a health check that passes late, a health timeout written with a leading zero,
+# wrong usage, a pull, a database unit, a migration, a retag, a restart, a health check and an
+# inspect that fail, two bad releases in a row, a container left on the old image, the deploy lock,
+# and that deploy.yml accepts and refuses the same image tags as deploy.sh.
 #
 # What it cannot show: that a real pull, migration, unit restart or health check works. The lock is
 # checked with a stand-in flock everywhere, and with a real flock(1) where the host has one (a Mac
@@ -69,7 +70,7 @@ stubs="$tmp/stubs"
 stubs_flock="$tmp/stubs-flock"
 mkdir -p "$stubs" "$stubs_flock"
 
-# podman: STUB_FAIL=pull|migrate makes that step fail. STUB_HEALTHY_AT=N makes the health check pass
+# podman: STUB_FAIL=pull|migrate|tag|inspect|image-inspect makes that step fail. STUB_HEALTHY_AT=N makes the health check pass
 # from its Nth try on (default 1; "never" never passes). An image is a file that holds its id.
 cat >"$stubs/podman" <<'STUB'
 #!/usr/bin/env bash
@@ -96,14 +97,23 @@ case "${1:-} ${2:-}" in
       exit 1
     fi
     ;;
-  "tag "*) cp "$(image_file "$2")" "$(image_file "$3")" ;;
+  "tag "*)
+    [ "${STUB_FAIL:-}" != tag ] || exit 125
+    cp "$(image_file "$2")" "$(image_file "$3")"
+    ;;
   "healthcheck run")
     tries=$(($(cat "$STUB_DIR/health-tries" 2>/dev/null || echo 0) + 1))
     echo "$tries" >"$STUB_DIR/health-tries"
     [ "${STUB_HEALTHY_AT:-1}" != never ] && [ "$tries" -ge "${STUB_HEALTHY_AT:-1}" ]
     ;;
-  "inspect --format") cat "$STUB_DIR/running" 2>/dev/null || echo "nothing-runs" ;;
-  "image inspect") cat "$(image_file "$5")" ;;
+  "inspect --format")
+    [ "${STUB_FAIL:-}" != inspect ] || exit 125
+    cat "$STUB_DIR/running" 2>/dev/null || echo "nothing-runs"
+    ;;
+  "image inspect")
+    [ "${STUB_FAIL:-}" != image-inspect ] || exit 125
+    cat "$(image_file "$5")"
+    ;;
   *)
     echo "podman $* (unexpected)" >>"$STUB_DIR/calls"
     exit 1
@@ -122,7 +132,7 @@ case "$*" in
     "--user reset-failed open-poll-streams-app.service") ;;
   "--user start open-poll-streams-db.service") [ "${STUB_FAIL:-}" != db ] ;;
   "--user restart open-poll-streams-app.service")
-    echo "deployed=$(state deployed-tag) previous=$(state previous-tag)" >"$STUB_DIR/at-restart"
+    echo "deployed=$(state deployed-tag) previous=$(state previous-tag) healthy=$(state healthy-tag)" >"$STUB_DIR/at-restart"
     [ "${STUB_FAIL:-}" != restart ] || exit 1
     [ "${STUB_FAIL:-}" = stale ] ||
       cp "$STUB_DIR/images/localhost_open-poll-streams_deployed" "$STUB_DIR/running"
@@ -174,7 +184,7 @@ run_deploy() {
 # recorded prints the tags the current server has on record.
 recorded() {
   local state="$home/.local/state/open-poll-streams"
-  echo "deployed=$(cat "$state/deployed-tag" 2>/dev/null || echo none) previous=$(cat "$state/previous-tag" 2>/dev/null || echo none)"
+  echo "deployed=$(cat "$state/deployed-tag" 2>/dev/null || echo none) previous=$(cat "$state/previous-tag" 2>/dev/null || echo none) healthy=$(cat "$state/healthy-tag" 2>/dev/null || echo none)"
 }
 # deployed_image prints the id behind localhost/open-poll-streams:deployed.
 deployed_image() { cat "$stub_dir/images/localhost_open-poll-streams_deployed" 2>/dev/null || echo none; }
@@ -237,25 +247,31 @@ run_deploy -- "$first"
 expect "exit 0" 0 "$status"
 expect "pull, start the database, migrate in a one-off container in the pod, retag, restart the app, wait for health, in that order" \
   "$(full_run "$first")" "$(calls)"
-expect "the tag is recorded, with no previous one" "deployed=$first previous=none" "$(recorded)"
-expect "... and was recorded before the app was restarted" "deployed=$first previous=none" "$(cat "$stub_dir/at-restart")"
+expect "the tag is recorded as deployed and healthy, with no previous one" "deployed=$first previous=none healthy=$first" "$(recorded)"
+expect "... and was recorded as deployed, not yet healthy, before the app was restarted" "deployed=$first previous=none healthy=none" "$(cat "$stub_dir/at-restart")"
 says out "deployed $first; /health is ok (previous tag: none)" "the last line says so"
 
 echo "== a second deploy"
 run_deploy -- "$second"
 expect "exit 0" 0 "$status"
 expect "the same steps for the new tag" "$(full_run "$second")" "$(calls)"
-expect "the first tag is recorded as the previous one" "deployed=$second previous=$first" "$(recorded)"
-expect "... before the app was restarted" "deployed=$second previous=$first" "$(cat "$stub_dir/at-restart")"
+expect "the first tag is recorded as the previous one" "deployed=$second previous=$first healthy=$second" "$(recorded)"
+expect "... and at the restart the first tag was still the healthy one" "deployed=$second previous=none healthy=$first" "$(cat "$stub_dir/at-restart")"
 says out "(previous tag: $first)" "the last line names the previous tag"
 run_deploy -- "$second"
 expect "the same tag again: exit 0" 0 "$status"
-expect "... and the previous tag is still the first one" "deployed=$second previous=$first" "$(recorded)"
+expect "... and the previous tag is still the first one" "deployed=$second previous=$first healthy=$second" "$(recorded)"
 
 echo "== a health check that passes late"
 run_deploy HEALTH_TIMEOUT=30 STUB_HEALTHY_AT=2 -- "$second"
 expect "healthy on the second try: exit 0" 0 "$status"
 expect "... after asking twice" 2 "$(count '^podman healthcheck run ')"
+run_deploy HEALTH_TIMEOUT=09 STUB_HEALTHY_AT=2 -- "$second"
+expect "HEALTH_TIMEOUT=09: exit 0" 0 "$status"
+says out "waiting up to 9s for /health" "... read as nine seconds"
+run_deploy HEALTH_TIMEOUT=010 -- "$second"
+expect "HEALTH_TIMEOUT=010: exit 0" 0 "$status"
+says out "waiting up to 10s for /health" "... read as ten seconds, not as an octal eight"
 
 echo "== wrong usage: exit 2, nothing called, nothing recorded"
 long128="$(printf '%0128d' 0)"
@@ -295,7 +311,7 @@ says err "could not pull $repo:$third" "the message names the image"
 says err "Nothing was changed" "... and says nothing was changed"
 expect "nothing is called after the pull" "$preflight
 podman pull --quiet $repo:$third" "$(calls)"
-expect "the recorded tags are untouched" "deployed=$second previous=$first" "$(recorded)"
+expect "the recorded tags are untouched" "deployed=$second previous=$first healthy=$second" "$(recorded)"
 expect "the deployed image is untouched" "$image_before" "$(deployed_image)"
 
 echo "== a database unit that does not start"
@@ -304,7 +320,7 @@ expect "exit 1" 1 "$status"
 says err "the database unit did not start" "the message says so"
 expect "no migration runs" 0 "$(count '^podman run ')"
 not_switched
-expect "the recorded tags are untouched" "deployed=$second previous=$first" "$(recorded)"
+expect "the recorded tags are untouched" "deployed=$second previous=$first healthy=$second" "$(recorded)"
 
 echo "== a migration that fails"
 run_deploy STUB_FAIL=migrate -- "$third"
@@ -312,7 +328,16 @@ expect "exit 1" 1 "$status"
 says err "the migration failed. The running app was not touched: it still runs $second." "the message says what still runs"
 expect "the migration was tried once" 1 "$(count '^podman run .* /app/bin/migrate$')"
 not_switched
-expect "the recorded tags are untouched" "deployed=$second previous=$first" "$(recorded)"
+expect "the recorded tags are untouched" "deployed=$second previous=$first healthy=$second" "$(recorded)"
+expect "the deployed image is untouched" "$image_before" "$(deployed_image)"
+
+echo "== a retag that fails"
+run_deploy STUB_FAIL=tag -- "$third"
+expect "exit 1" 1 "$status"
+says err "could not make $repo:$third the deployed image" "the message says so"
+says err "it still runs $second" "... and says what still runs"
+expect "the app unit is not restarted" 0 "$(count '^systemctl --user restart ')"
+expect "the recorded tags are untouched" "deployed=$second previous=$first healthy=$second" "$(recorded)"
 expect "the deployed image is untouched" "$image_before" "$(deployed_image)"
 
 echo "== an app unit that fails to restart"
@@ -334,7 +359,7 @@ says err "journalctl --user -u open-poll-streams-app.service" "... says where to
 says err "to roll back, run: deploy.sh $first" "... and gives the rollback hint"
 expect "it retagged and restarted once, and rolled nothing back" "1 1" \
   "$(count '^podman tag ') $(count '^systemctl --user restart ')"
-expect "the new tag is on record, with the good one as previous" "deployed=$second previous=$first" "$(recorded)"
+expect "the new tag is on record as deployed, the good one still as healthy" "deployed=$second previous=none healthy=$first" "$(recorded)"
 run_deploy HEALTH_TIMEOUT=2 STUB_HEALTHY_AT=never -- "$second"
 expect "with 2 seconds to wait: exit 1" 1 "$status"
 if [ "$(count '^podman healthcheck run ')" -ge 2 ]; then
@@ -345,7 +370,30 @@ fi
 new_server unhealthy-first
 run_deploy HEALTH_TIMEOUT=0 STUB_HEALTHY_AT=never -- "$first"
 expect "on a first deploy: exit 1" 1 "$status"
-says err "no previous tag is on record" "... and the hint says there is nothing to roll back to"
+says err "no other tag has deployed successfully here" "... and the hint says there is nothing to roll back to"
+
+echo "== two bad releases in a row"
+new_server two-bad
+run_deploy -- "$first"
+expect "(a good deploy first)" 0 "$status"
+run_deploy HEALTH_TIMEOUT=0 STUB_HEALTHY_AT=never -- "$second"
+expect "(then a bad one)" 1 "$status"
+run_deploy HEALTH_TIMEOUT=0 STUB_HEALTHY_AT=never -- "$third"
+expect "the second bad one: exit 1" 1 "$status"
+says err "to roll back, run: deploy.sh $first" "the hint names the last tag that worked, not the first bad one"
+expect "... which is still the healthy one on record" "deployed=$third previous=none healthy=$first" "$(recorded)"
+run_deploy -- "$first"
+expect "rolling back to it: exit 0" 0 "$status"
+expect "... and no bad tag is recorded as previous" "deployed=$first previous=none healthy=$first" "$(recorded)"
+
+echo "== a tag that worked once and fails when deployed again"
+new_server again
+run_deploy -- "$first"
+run_deploy -- "$second"
+expect "(two good deploys first)" 0 "$status"
+run_deploy HEALTH_TIMEOUT=0 STUB_HEALTHY_AT=never -- "$second"
+expect "exit 1" 1 "$status"
+says err "to roll back, run: deploy.sh $first" "the hint names the tag that worked before it, not itself"
 
 echo "== a container left on the old image"
 new_server stale
@@ -355,6 +403,19 @@ run_deploy STUB_FAIL=stale -- "$second"
 expect "healthy, but not on the new image: exit 1" 1 "$status"
 says err "the running container does not use the image of $second" "the message says so"
 says err "to roll back, run: deploy.sh $first" "... with the rollback hint"
+expect "... and the tag is not recorded as healthy" "deployed=$second previous=none healthy=$first" "$(recorded)"
+
+echo "== an inspect that fails after the health check"
+for broken in inspect image-inspect; do
+  new_server "$broken"
+  run_deploy -- "$first"
+  expect "($broken: a good deploy first)" 0 "$status"
+  run_deploy "STUB_FAIL=$broken" -- "$second"
+  expect "$broken fails: exit 1" 1 "$status"
+  says err "podman could not say which image the app container uses" "... the message says so"
+  says err "to roll back, run: deploy.sh $first" "... with the rollback hint"
+  expect "... and the tag is not recorded as healthy" "deployed=$second previous=none healthy=$first" "$(recorded)"
+done
 
 echo "== settings that stop it before anything is called"
 home="$tmp/main/home"

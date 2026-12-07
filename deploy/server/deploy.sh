@@ -7,9 +7,10 @@
 #   deploy.sh <image_tag>        # tags are git SHAs: ghcr.io/chandanbsd/open-poll-streams:<tag>
 #
 # Run as the service user (rootless), on the server, over ssh. It is the only way an image
-# changes. Rolling back is running it again with an earlier tag: the tag that ran before this
-# one is in ~/.local/state/open-poll-streams/previous-tag (the running one is in deployed-tag),
-# and a failed deploy prints it. It never rolls back by itself, and never prints a secret.
+# changes. Rolling back is running it again with an earlier tag, and a failed deploy prints the
+# one to use. It keeps three tags in ~/.local/state/open-poll-streams/: deployed-tag (what the
+# app unit runs), healthy-tag (the last one that passed every check) and previous-tag (the one
+# that passed before that). It never rolls back by itself, and never prints a secret.
 # deploy.sh never reverts the schema: a migration must keep the previous release working
 # (expand, then contract in a later release) or a rollback is unsafe.
 #
@@ -158,6 +159,8 @@ fi
 case "$HEALTH_TIMEOUT" in
   '' | *[!0-9]*) die "HEALTH_TIMEOUT must be a whole number of seconds (it is '$HEALTH_TIMEOUT')" ;;
 esac
+# Decimal, so that 09 or 010 is not read as an octal number.
+HEALTH_TIMEOUT=$((10#$HEALTH_TIMEOUT))
 
 # Nothing here reads input, and a command that tried to would take the caller's (an ssh session's).
 exec </dev/null
@@ -188,15 +191,17 @@ write_state() {
 }
 
 current="$(read_state deployed-tag)"
+healthy="$(read_state healthy-tag)"
 
-# What a failure after the image changed tells the operator.
+# What a failure after the image changed tells the operator: the last tag that passed every
+# check, or the one before it when the failing tag is that one.
 rollback_hint() {
-  local previous
-  previous="$(read_state previous-tag)"
-  if [ -n "$previous" ]; then
-    echo "deploy.sh: to roll back, run: deploy.sh $previous" >&2
+  local target="$healthy"
+  if [ "$target" = "$tag" ]; then target="$(read_state previous-tag)"; fi
+  if [ -n "$target" ]; then
+    echo "deploy.sh: to roll back, run: deploy.sh $target" >&2
   else
-    echo "deploy.sh: no previous tag is on record (this was the first deploy), so there is nothing to roll back to" >&2
+    echo "deploy.sh: no other tag has deployed successfully here, so there is nothing to roll back to" >&2
   fi
 }
 
@@ -215,10 +220,8 @@ podman run --rm --pull=never --pod "$POD" --env-file "$APP_ENV_FILE" "$image" /a
   die "the migration failed. The running app was not touched: it still runs ${current:-no recorded tag}."
 
 say "making $tag the deployed image"
-podman tag "$image" "$DEPLOYED_IMAGE"
-if [ -n "$current" ] && [ "$current" != "$tag" ]; then
-  write_state previous-tag "$current"
-fi
+podman tag "$image" "$DEPLOYED_IMAGE" ||
+  die "could not make $image the deployed image. The running app was not touched: it still runs ${current:-no recorded tag}."
 write_state deployed-tag "$tag"
 
 say "restarting $APP_UNIT"
@@ -245,13 +248,22 @@ until podman healthcheck run "$APP_CONTAINER" >/dev/null 2>&1; do
   sleep 2
 done
 
-running="$(podman inspect --format '{{.Image}}' "$APP_CONTAINER")"
-wanted="$(podman image inspect --format '{{.Id}}' "$DEPLOYED_IMAGE")"
+if ! running="$(podman inspect --format '{{.Image}}' "$APP_CONTAINER")" ||
+  ! wanted="$(podman image inspect --format '{{.Id}}' "$DEPLOYED_IMAGE")"; then
+  echo "deploy.sh: /health answers, but podman could not say which image the app container uses, so $tag is not confirmed" >&2
+  rollback_hint
+  exit 1
+fi
 if [ "$running" != "$wanted" ]; then
   echo "deploy.sh: /health answers, but the running container does not use the image of $tag" >&2
   rollback_hint
   exit 1
 fi
 
+# Only now is the tag one to roll back to.
+if [ -n "$healthy" ] && [ "$healthy" != "$tag" ]; then
+  write_state previous-tag "$healthy"
+fi
+write_state healthy-tag "$tag"
 previous="$(read_state previous-tag)"
 say "deployed $tag; /health is ok (previous tag: ${previous:-none})"
