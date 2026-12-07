@@ -25,6 +25,19 @@ defmodule OpenPollStreams.AccountsTest do
     end
   end
 
+  describe "get_admin_by_email/1" do
+    test "returns nil if the email does not exist" do
+      refute Accounts.get_admin_by_email("unknown@example.com")
+    end
+
+    test "finds the admin whatever the case of the email, as sign-in does" do
+      %{id: id} = admin_fixture(email: "Mixed.Case@Example.com")
+
+      assert %Admin{id: ^id} = Accounts.get_admin_by_email("mixed.case@example.com")
+      assert %Admin{id: ^id} = Accounts.get_admin_by_email("MIXED.CASE@EXAMPLE.COM")
+    end
+  end
+
   describe "get_admin!/1" do
     test "raises if id is invalid" do
       assert_raise Ecto.NoResultsError, fn ->

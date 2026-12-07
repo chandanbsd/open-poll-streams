@@ -1,4 +1,4 @@
-# The commands that run in a release without Mix: migrate, and create administrators.
+# The commands that run in a release without Mix: migrate, create administrators, reset a password.
 defmodule OpenPollStreams.Release do
   @moduledoc """
   Used for executing DB release tasks when run in production without Mix
@@ -64,14 +64,70 @@ defmodule OpenPollStreams.Release do
     :ok
   end
 
+  @doc """
+  Gives the admin with `email` a new random password and ends all of their sessions.
+
+  Returns `{:ok, password}`, or `{:error, :not_found}` when no admin has the email, in
+  which case nothing is changed. Needs a started repo.
+  """
+  def reset_admin_password(email) do
+    case Accounts.get_admin_by_email(email) do
+      nil ->
+        {:error, :not_found}
+
+      admin ->
+        password = generate_password()
+        # Stores the hash and deletes the admin's session tokens in one transaction.
+        {:ok, _} = Accounts.update_admin_password(admin, %{password: password})
+        {:ok, password}
+    end
+  end
+
+  @doc """
+  Resets the password of the admin whose email is in `RESET_ADMIN_EMAIL`.
+
+  `bin/reset_admin_password` sets that variable. Prints `email: password` once. With no
+  such admin it prints one line on standard error and calls `halt` with 1; with no email
+  it prints the usage line and calls `halt` with 2.
+  """
+  def reset_admin_password_from_env(halt \\ &System.halt/1) do
+    case System.get_env("RESET_ADMIN_EMAIL", "") do
+      "" ->
+        IO.puts(:stderr, "usage: reset_admin_password <email>")
+        halt.(2)
+
+      email ->
+        load_app()
+
+        for repo <- repos() do
+          {:ok, result, _} =
+            Ecto.Migrator.with_repo(repo, fn _repo -> reset_admin_password(email) end)
+
+          case result do
+            {:ok, _password} ->
+              report(email, result)
+
+            {:error, :not_found} ->
+              IO.puts(:stderr, "#{email}: no administrator has that email")
+              halt.(1)
+          end
+        end
+
+        :ok
+    end
+  end
+
   defp create_admin(email) do
-    password = :crypto.strong_rand_bytes(15) |> Base.url_encode64()
+    password = generate_password()
 
     case Accounts.create_admin_with_password(%{email: email, password: password}) do
       {:ok, _admin} -> {:ok, password}
       {:error, changeset} -> {:error, error_reason(changeset)}
     end
   end
+
+  # 20 URL-safe characters, 120 random bits.
+  defp generate_password, do: :crypto.strong_rand_bytes(15) |> Base.url_encode64()
 
   defp error_reason(changeset) do
     errors = Keyword.get_values(changeset.errors, :email)

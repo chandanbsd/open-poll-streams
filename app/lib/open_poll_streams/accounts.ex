@@ -12,6 +12,22 @@ defmodule OpenPollStreams.Accounts do
   ## Database getters
 
   @doc """
+  Gets a admin by email.
+
+  The email column is case-insensitive, so the case of the email does not matter.
+
+  ## Examples
+
+      iex> get_admin_by_email("foo@example.com")
+      %Admin{}
+
+      iex> get_admin_by_email("unknown@example.com")
+      nil
+
+  """
+  def get_admin_by_email(email) when is_binary(email), do: Repo.get_by(Admin, email: email)
+
+  @doc """
   Gets a admin by email and password.
 
   ## Examples
@@ -25,7 +41,7 @@ defmodule OpenPollStreams.Accounts do
   """
   def get_admin_by_email_and_password(email, password)
       when is_binary(email) and is_binary(password) do
-    admin = Repo.get_by(Admin, email: email)
+    admin = get_admin_by_email(email)
     if Admin.valid_password?(admin, password), do: admin
   end
 
@@ -50,7 +66,7 @@ defmodule OpenPollStreams.Accounts do
   @doc """
   Creates an admin that is already confirmed, with a password.
 
-  There is no sign-up: admins are created by the seed script and by hand.
+  There is no sign-up: admins are created by the release command `bin/create_admins`.
   The email is never sent to, so there is nothing to confirm by email.
 
   ## Examples
