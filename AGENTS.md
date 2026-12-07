@@ -101,3 +101,8 @@ This is the repository as its bootstrap commit leaves it. Folders appear as the 
 - Each folder that holds the code of one technology gets a short `AGENTS.md` of its own, with its commands and layout, when that technology is introduced.
 
 The README and the other descriptive documents are written by the docs agent after the build (rule 6).
+
+## Baseline
+
+Before you generate code, read `baseline/adr/` and `baseline/standards/`, and before UI code also `baseline/design-system/` if it exists.
+The rest of the baseline's instructions are in `baseline/baseline.md`. Read it before your first task.
