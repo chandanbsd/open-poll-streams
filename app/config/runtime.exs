@@ -71,6 +71,16 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
+  # The session cookie needs 64 bytes. With fewer the release starts and /health passes, then
+  # every request that reads the session answers 500. Better to refuse to boot.
+  if byte_size(secret_key_base) < 64 do
+    raise """
+    environment variable SECRET_KEY_BASE is too short: it has #{byte_size(secret_key_base)} bytes and needs at least 64.
+    You can generate one by calling: mix phx.gen.secret
+    Without Elixir, as on the server: openssl rand -hex 32
+    """
+  end
+
   # No default on purpose: with a wrong host `check_origin` rejects every LiveView websocket, so
   # answering a poll still works while live updates silently stop. Better to refuse to boot.
   host =

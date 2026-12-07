@@ -79,6 +79,50 @@ defmodule OpenPollStreams.RuntimeConfigTest do
     end
   end
 
+  describe "SECRET_KEY_BASE's length in production" do
+    setup do
+      System.put_env("PHX_HOST", "poll.example.org")
+      :ok
+    end
+
+    test "63 bytes raises, and the message says the length, the minimum and how to make one" do
+      short = "Zq9" <> String.duplicate("x", 60)
+      System.put_env("SECRET_KEY_BASE", short)
+
+      error = assert_raise RuntimeError, fn -> read_runtime(:prod) end
+
+      assert error.message =~ "environment variable SECRET_KEY_BASE is too short"
+      assert error.message =~ "it has 63 bytes and needs at least 64"
+      assert error.message =~ "mix phx.gen.secret"
+      assert error.message =~ "openssl rand -hex 32"
+      refute error.message =~ "Zq9"
+      refute error.message =~ "xxx"
+    end
+
+    test "empty raises as too short" do
+      System.put_env("SECRET_KEY_BASE", "")
+
+      error = assert_raise RuntimeError, fn -> read_runtime(:prod) end
+      assert error.message =~ "it has 0 bytes and needs at least 64"
+    end
+
+    test "exactly 64 bytes is accepted" do
+      key = String.duplicate("k", 64)
+      System.put_env("SECRET_KEY_BASE", key)
+
+      assert read_runtime(:prod) |> endpoint_config() |> Keyword.fetch!(:secret_key_base) == key
+    end
+
+    test "bytes are counted, not characters" do
+      System.put_env("SECRET_KEY_BASE", String.duplicate("é", 32))
+      assert %{} = Map.new(read_runtime(:prod))
+
+      System.put_env("SECRET_KEY_BASE", String.duplicate("é", 31) <> "a")
+      error = assert_raise RuntimeError, fn -> read_runtime(:prod) end
+      assert error.message =~ "it has 63 bytes"
+    end
+  end
+
   describe "the other required production settings still raise" do
     test "SECRET_KEY_BASE" do
       System.put_env("PHX_HOST", "poll.example.org")
